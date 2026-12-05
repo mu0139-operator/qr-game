@@ -89,3 +89,29 @@ img, .pixel { image-rendering: pixelated; }
 .cup-floor { height: calc(var(--cupw, 90px) * .32); width: 100%; display: flex; justify-content: center; align-items: flex-end; margin-top: calc(var(--cupw, 90px) * -.36); position: relative; z-index: 1; }
 .cup-ball { width: 36%; height: auto; }
 .cup-label { font-family: "Galmuri11B", monospace; margin-top: 6px; font-size: calc(var(--cupw, 90px) * .2); background: #fff; border: 3px solid var(--ink); padding: 0 8px; }
+
+/* ---------- 꾸민 타이틀 ---------- */
+.fancy-title { position: relative; display: inline-flex; flex-direction: column; align-items: center; }
+.ribbon { position: relative; z-index: 1; }
+.ribbon span { position: relative; z-index: 2; display: inline-block; background: var(--red); color: #fff; padding: .28em 1.2em;
+  border: var(--px) solid var(--ink); box-shadow: 0 var(--px) 0 var(--ink);
+  font-family: "Galmuri11B", monospace; letter-spacing: .12em; text-shadow: 2px 2px 0 rgba(0,0,0,.35); }
+.ribbon::before, .ribbon::after { content: ""; position: absolute; top: 28%; width: 1.6em; height: 90%; background: #B83A31;
+  border: var(--px) solid var(--ink); z-index: 1; }
+.ribbon::before { left: -1.1em; clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, 35% 50%); }
+.ribbon::after { right: -1.1em; clip-path: polygon(0 0, 100% 0, 65% 50%, 100% 100%, 0 100%); }
+.title-wave { display: flex; align-items: center; justify-content: center; gap: .25em; font-family: "Galmuri11B", monospace; font-weight: normal; line-height: 1.15; margin: .18em 0 0; }
+.title-wave .word { white-space: nowrap; }
+.title-wave .ch { display: inline-block; color: var(--cc); animation: wave 1.6s steps(2, jump-none) infinite; animation-delay: calc(var(--i) * .14s);
+  text-shadow:
+    3px 0 0 var(--ink), -3px 0 0 var(--ink), 0 3px 0 var(--ink), 0 -3px 0 var(--ink),
+    3px 3px 0 var(--ink), -3px 3px 0 var(--ink), 3px -3px 0 var(--ink), -3px -3px 0 var(--ink),
+    6px 6px 0 var(--ink), 9px 9px 0 var(--ink), 6px 9px 0 var(--ink), 9px 6px 0 var(--ink); }
+.title-wave .sp { display: inline-block; width: .35em; }
+@keyframes wave { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-.12em); } }
+.title-wave .trophy { width: .95em; height: auto; flex: none; animation: trophy 1.2s steps(2, jump-none) infinite; filter: drop-shadow(4px 4px 0 rgba(0,0,0,.25)); }
+.title-wave .trophy:last-child { animation-delay: .6s; }
+@keyframes trophy { 50% { transform: translateY(-.08em) rotate(-6deg); } }
+.fancy-title .spk { position: absolute; width: clamp(14px, 1.6vw, 28px); pointer-events: none; animation: twinkle 1.8s steps(3, jump-none) infinite; animation-delay: var(--d); }
+.fancy-title .spk svg { width: 100%; height: auto; display: block; }
+@keyframes twinkle { 0%, 100% { transform: scale(0); } 40%, 60% { transform: scale(1); } }

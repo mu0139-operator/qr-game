@@ -330,3 +330,48 @@ export function computeOverall(history) {
   teams.forEach((t, i) => (t.rank = i > 0 && t.total === teams[i - 1].total && t.wins === teams[i - 1].wins ? teams[i - 1].rank : i + 1));
   return { games: games.map(([k, g]) => ({ key: k, title: g.title })), teams };
 }
+
+// ---------- 꾸밈용 픽셀 그림 ----------
+// grid: 문자열 배열, pal: 문자→색. 테두리(진한 남색)를 자동으로 둘러요.
+export function pixelSvg(grid, pal, { outline = true, cls = "" } = {}) {
+  const H = grid.length, W = grid[0].length;
+  const filled = (x, y) => y >= 0 && y < H && x >= 0 && x < W && grid[y][x] !== ".";
+  let r = "";
+  for (let y = -1; y <= H; y++) for (let x = -1; x <= W; x++) {
+    let f = null;
+    if (filled(x, y)) f = pal[grid[y][x]];
+    else if (outline && (filled(x - 1, y) || filled(x + 1, y) || filled(x, y - 1) || filled(x, y + 1))) f = "#1D2433";
+    if (f) r += `<rect x="${x + 1}" y="${y + 1}" width="1.02" height="1.02" fill="${f}"/>`;
+  }
+  return `<svg class="${cls}" viewBox="0 0 ${W + 2} ${H + 2}" shape-rendering="crispEdges" aria-hidden="true">${r}</svg>`;
+}
+const TROPHY = pixelSvg([
+  "..YYYYYYYYY..",
+  "YYYWWYYYYYDYY",
+  "Y.YWYYYYYYD.Y",
+  "Y.YWYYYYYYD.Y",
+  ".YYYYYYYYYDY.",
+  "..YYYYYYYDD..",
+  "....YYYYD....",
+  ".....YYD.....",
+  ".....YYD.....",
+  "....YYYYD....",
+  "..BBBBBBBBB..",
+  "..BLLLLLLLB..",
+  "..BBBBBBBBB.."
+], { Y: "#FFC83D", W: "#FFF6C9", D: "#D9961B", B: "#8A5A2B", L: "#B07A44" }, { cls: "trophy" });
+const SPARK = pixelSvg(["..W..", "..W..", "WWYWW", "..W..", "..W.."], { W: "#FFFFFF", Y: "#FFE27A" }, { outline: false, cls: "spark" });
+
+// 꾸민 대회 타이틀: 리본 + 글자마다 색이 다른 물결 글씨 + 트로피 + 반짝이
+export function titleHtml() {
+  const colors = ["#FFC83D", "#FF6B5B", "#4FD1A5", "#5AA9FF", "#C084FC", "#FF9F43"];
+  let i = 0;
+  const chars = [...TITLE_MAIN].map((c) => c === " " ? `<span class="sp"> </span>`
+    : `<span class="ch" style="--cc:${colors[i % colors.length]};--i:${i++}">${esc(c)}</span>`).join("");
+  const sparks = [[4, 18], [96, 12], [10, 78], [90, 72], [50, -6], [30, 96]]
+    .map(([x, y], k) => `<i class="spk" style="left:${x}%;top:${y}%;--d:${k * 0.37}s">${SPARK}</i>`).join("");
+  return `<div class="fancy-title">
+    <div class="ribbon"><span>${esc(TITLE_SUB)}</span></div>
+    <h1 class="main title-wave">${TROPHY}<span class="word">${chars}</span>${TROPHY}</h1>
+    ${sparks}</div>`;
+}

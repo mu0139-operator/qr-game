@@ -3,7 +3,7 @@ import {
   db, ROOM, MOCK, TEAMS, TEAM_KEYS, ROLES, ROLE_KEYS, RACE_M, TITLE_SUB, TITLE_MAIN,
   GAMES, CHOICE_GAMES, NUNCHI_QS, NUNCHI_PTS, SEC10, gameTitle, answerersOf, optionsOf, scoreChoice, sec10RoundPts,
   HANDS, beats, infoOf, personHtml, cupHtml, fmt, esc, computeResults, computeGameResults,
-  historyKey, historyEntry, computeOverall, RANK_PTS
+  historyKey, historyEntry, computeOverall, RANK_PTS, titleHtml
 } from "./common.js";
 import { ROOM_CODE } from "./firebase-config.js";
 import { sfx, isMuted, setMuted } from "./sound.js";
@@ -83,7 +83,7 @@ function lobbyView(fresh) {
     viewKey = "lobby";
     app.innerHTML = `<div class="lobby">
       <div class="lobby-top">
-        <div class="titlebox"><span class="sub">${esc(TITLE_SUB)}</span><h1 class="main pxtext">${esc(TITLE_MAIN)}</h1>
+        <div class="titlebox">${titleHtml()}
           <div class="counts" id="counts"></div><div class="counts scoreboard" id="scoreboard"></div></div>
         <div class="qrcard"><div id="qr"></div><div class="cap">📱 QR 찍고 입장!</div></div>
       </div>

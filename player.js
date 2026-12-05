@@ -2,7 +2,7 @@
 import {
   db, TEAMS, TEAM_KEYS, ROLES, ROLE_KEYS, RACE_M, TITLE_SUB, TITLE_MAIN,
   GAMES, NUNCHI_QS, NUNCHI_PTS, SEC10, gameTitle, answerersOf, optionsOf, scoreChoice, sec10RoundPts,
-  beats, infoOf, personHtml, cupHtml, fmt, esc, store, computeOverall
+  beats, infoOf, personHtml, cupHtml, fmt, esc, store, computeOverall, titleHtml
 } from "./common.js";
 import { sfx } from "./sound.js";
 
@@ -58,7 +58,7 @@ function render() {
 function joinView() {
   const cur = me() || {};
   let team = cur.team || "";
-  shell(`<div class="titlebox"><span class="sub">${esc(TITLE_SUB)}</span><h1 class="main pxtext">${esc(TITLE_MAIN)}</h1></div>
+  shell(`<div class="titlebox">${titleHtml()}</div>
     <div class="card pxbox">
       <div class="preview" id="pv"></div>
       <div class="field"><label for="nm">이름</label>
