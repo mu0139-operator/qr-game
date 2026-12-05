@@ -125,7 +125,7 @@ function raceView() {
   const track = $("#track");
   const TOP = 30;   // 맨 윗줄 이름표가 잘리지 않도록 여백
   const laneH = (track.clientHeight - TOP) / n;
-  const rw = Math.max(24, Math.min(96, laneH * 0.56));
+  const rw = Math.max(26, Math.min(110, laneH * 0.72));
   track.style.setProperty("--rw", `${rw}px`);
   track.style.setProperty("--rf", `${Math.max(10, Math.min(17, rw * 0.22))}px`);
   roster.forEach((pid, i) => {

@@ -107,26 +107,22 @@ const hash = (s) => [...String(s)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >
 const SKINS = ["#F6CBA3", "#EDB98A", "#F3D2B6", "#D9A27A"];
 const HAIRS = ["#2B2420", "#4A3426", "#1E1E2A", "#6B4A2F"];
 
-// mode: "idle"(서 있기) · "run"(달리기) · "cheer"(만세)
+// 머리 + 몸통만 있는 단순한 캐릭터
+// mode: "idle"(서 있기) · "run"(달리기: 앞으로 기울어 통통 튐) · "cheer"(골인: 점프)
 export function personHtml(id, name, teamKey, mode = "idle", extra = "") {
   const color = TEAMS[teamKey]?.color || "#888";
   const h = hash(id);
   const skin = SKINS[h % SKINS.length], hair = HAIRS[(h >> 3) % HAIRS.length];
-  const limb = (cls, x2, y2, stroke, w) =>
-    `<g class="${cls}"><line x1="30" y1="${cls.startsWith("arm") ? 42 : 72}" x2="${x2}" y2="${y2}" stroke="${stroke}" stroke-width="${w}" stroke-linecap="round"/></g>`;
   return `<div class="person ${mode}" data-id="${esc(id)}" ${extra}>
     <div class="tag" style="--c:${color}">${esc(name)}</div>
-    <svg viewBox="0 0 60 110" aria-hidden="true"><g class="bd">
-      ${limb("armB", 30, 66, skin, 7)}
-      ${limb("legB", 30, 104, "#2F3B55", 9)}
-      <rect x="18" y="36" width="24" height="40" rx="10" fill="${color}"/>
-      <text x="30" y="62" text-anchor="middle" font-size="11" font-weight="900" fill="#fff">${esc(TEAMS[teamKey]?.short?.[0] || "")}</text>
-      ${limb("legF", 30, 104, "#3A4868", 9)}
-      <circle cx="30" cy="21" r="13" fill="${skin}"/>
-      <path d="M17 20 a13 13 0 0 1 26 0 q-6 -5 -13 -4 q-7 -1 -13 4z" fill="${hair}"/>
-      <circle cx="35" cy="22" r="1.8" fill="#222"/>
-      <path d="M31 28 q3 2.4 6 0" stroke="#A0522D" stroke-width="1.6" fill="none" stroke-linecap="round"/>
-      ${limb("armF", 30, 66, skin, 7)}
+    <svg viewBox="0 0 60 84" aria-hidden="true"><g class="bd">
+      <rect x="12" y="38" width="36" height="42" rx="16" fill="${color}"/>
+      <text x="30" y="66" text-anchor="middle" font-size="15" font-weight="900" fill="#fff">${esc(TEAMS[teamKey]?.short?.[0] || "")}</text>
+      <circle cx="30" cy="22" r="17" fill="${skin}"/>
+      <path d="M13 21 a17 17 0 0 1 34 0 q-8 -7 -17 -5 q-9 -2 -17 5z" fill="${hair}"/>
+      <circle cx="24" cy="24" r="2.2" fill="#222"/><circle cx="36" cy="24" r="2.2" fill="#222"/>
+      <circle cx="20" cy="30" r="2.6" fill="#F49A8C" opacity=".6"/><circle cx="40" cy="30" r="2.6" fill="#F49A8C" opacity=".6"/>
+      <path d="M26 31 q4 3.4 8 0" stroke="#8A3B22" stroke-width="2" fill="none" stroke-linecap="round"/>
     </g></svg></div>`;
 }
 

@@ -43,30 +43,23 @@ button { font: inherit; cursor: pointer; border: 0; }
   font-size: var(--tf, 14px); line-height: 1.2; padding: 2px 8px; border-radius: 999px;
   white-space: nowrap; margin-bottom: 2px; box-shadow: 0 2px 0 rgba(0,0,0,.12);
 }
-.person .bd, .person g[class^="arm"], .person g[class^="leg"] { transform-box: view-box; }
-.person .armF, .person .armB { transform-origin: 30px 42px; }
-.person .legF, .person .legB { transform-origin: 30px 72px; }
-.person .bd { transform-origin: 30px 104px; }
+.person .bd { transform-box: view-box; transform-origin: 30px 80px; }
 
 .person.idle .bd { animation: bob 1.6s ease-in-out infinite; animation-delay: var(--d, 0s); }
-.person.idle .armF { transform: rotate(-12deg); }
-.person.idle .armB { transform: rotate(12deg); }
-@keyframes bob { 50% { transform: translateY(-3px); } }
+@keyframes bob { 50% { transform: translateY(-3px) scaleY(1.02); } }
 
-.person.run .bd { animation: runbob .32s ease-in-out infinite; }
-.person.run .legF { animation: swing .32s ease-in-out infinite alternate; }
-.person.run .legB { animation: swing .32s ease-in-out infinite alternate-reverse; }
-.person.run .armF { animation: swingArm .32s ease-in-out infinite alternate-reverse; }
-.person.run .armB { animation: swingArm .32s ease-in-out infinite alternate; }
-@keyframes swing { from { transform: rotate(-38deg); } to { transform: rotate(38deg); } }
-@keyframes swingArm { from { transform: rotate(-55deg); } to { transform: rotate(55deg); } }
-@keyframes runbob { 0%,100% { transform: rotate(9deg) translateY(0); } 50% { transform: rotate(9deg) translateY(-4px); } }
+.person.run .bd { animation: hop .3s ease-in-out infinite; }
+@keyframes hop {
+  0%, 100% { transform: rotate(10deg) translateY(0) scale(1.04, .96); }
+  50% { transform: rotate(10deg) translateY(-9px) scale(.97, 1.03); }
+}
 
-.person.cheer .bd { animation: jump .6s ease-in-out infinite; }
-.person.cheer .armF { animation: wave .6s ease-in-out infinite alternate; }
-.person.cheer .armB { animation: wave .6s ease-in-out infinite alternate-reverse; }
-@keyframes jump { 50% { transform: translateY(-7px); } }
-@keyframes wave { from { transform: rotate(120deg); } to { transform: rotate(160deg); } }
+.person.cheer .bd { animation: jump .7s ease-in-out infinite; }
+@keyframes jump {
+  0%, 100% { transform: translateY(0) scale(1.05, .95); }
+  40% { transform: translateY(-14px) rotate(-6deg); }
+  60% { transform: translateY(-14px) rotate(6deg); }
+}
 
 /* ---------- 타이틀 ---------- */
 .titlebox { text-align: center; }
