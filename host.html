@@ -10,8 +10,8 @@
 <style>
   body { overflow: hidden; }
   #app { position: relative; z-index: 1; height: 100vh; }
-  .controls { position: fixed; right: 20px; bottom: 18px; z-index: 5; display: flex; gap: 12px; }
-  .controls .btn { font-size: 16px; padding: 10px 16px; }
+  .controls { position: fixed; right: 20px; bottom: 18px; z-index: 5; display: flex; gap: 12px; flex-wrap: wrap; justify-content: flex-end; max-width: calc(100vw - 40px); }
+  .controls .btn { font-size: 16px; padding: 10px 16px; white-space: nowrap; }
 
   /* 로비 */
   .lobby { height: 100%; display: grid; grid-template-rows: auto 1fr; padding: 2.5vh 2.5vw 0; }
