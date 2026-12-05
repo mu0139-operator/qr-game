@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>성실납세지원국 모바일 체육대회 · 진행 화면</title>
+<link rel="stylesheet" href="style.css">
+<script src="vendor/qrcode.min.js"></script>
+<style>
+  body { overflow: hidden; }
+  #app { position: relative; z-index: 1; height: 100vh; }
+  .controls { position: fixed; right: 20px; bottom: 18px; z-index: 5; display: flex; gap: 10px; }
+  .controls .btn { font-size: 16px; padding: 12px 18px; }
+
+  /* 로비 */
+  .lobby { height: 100%; display: grid; grid-template-rows: auto 1fr; padding: 2.5vh 3vw 0; }
+  .lobby-top { display: grid; grid-template-columns: 1fr auto; align-items: start; gap: 2vw; }
+  .lobby .titlebox { margin-top: 7vh; }
+  .lobby .titlebox .sub { font-size: clamp(18px, 2.2vw, 34px); }
+  .lobby .titlebox .main { font-size: clamp(48px, 7vw, 120px); }
+  .qrcard { background: #fff; border-radius: 20px; padding: 16px; text-align: center; box-shadow: 0 8px 24px rgba(0,0,0,.18); border: 4px solid var(--ink); }
+  .qrcard #qr { width: clamp(140px, 15vw, 240px); }
+  .qrcard #qr img, .qrcard #qr canvas { width: 100% !important; height: auto !important; }
+  .qrcard .cap { font-weight: 900; font-size: clamp(16px, 1.4vw, 22px); margin-top: 8px; }
+  .counts { display: flex; gap: 10px; justify-content: center; margin-top: 14px; flex-wrap: wrap; }
+  .count { background: #fff; border-radius: 999px; padding: 6px 16px; font-weight: 800; font-size: clamp(14px, 1.3vw, 20px); border: 3px solid var(--c); }
+  .crowd { align-self: end; display: flex; flex-wrap: wrap-reverse; justify-content: center; align-content: flex-start; gap: 6px 10px; padding: 0 2vw 9vh; max-height: 46vh; overflow: hidden; }
+  .crowd .person { --pw: var(--cw, 62px); animation: enter .5s cubic-bezier(.3,1.6,.6,1) both; }
+  @keyframes enter { from { transform: translateY(40px) scale(.6); opacity: 0; } }
+  .empty-hint { align-self: end; text-align: center; padding-bottom: 14vh; font-size: clamp(20px, 2vw, 32px); font-weight: 800; color: #fff; text-shadow: 0 2px 6px rgba(0,0,0,.45); }
+
+  /* 레이스 */
+  .race { height: 100%; display: grid; grid-template-rows: auto 1fr; }
+  .race-top { display: flex; align-items: center; gap: 24px; padding: 14px 28px; background: rgba(255,255,255,.92); border-bottom: 4px solid var(--ink); }
+  .race-top h1 { margin: 0; font-size: clamp(28px, 3vw, 46px); font-weight: 900; }
+  .race-top .sp { flex: 1; }
+  .race-top .clock { font-size: clamp(32px, 3.4vw, 56px); font-weight: 900; font-variant-numeric: tabular-nums; }
+  .race-top .done { font-size: clamp(18px, 1.6vw, 26px); font-weight: 800; color: var(--muted); }
+  .track { position: relative; background: var(--track); margin: 0; overflow: hidden; }
+  .lane { position: absolute; left: 0; right: 0; border-top: 2px solid rgba(255,255,255,.75); }
+  .lane .lbl { position: absolute; left: 0; top: 0; bottom: 0; width: 5px; }
+  .startline, .finishline { position: absolute; top: 0; bottom: 0; width: 14px; z-index: 1; }
+  .startline { left: var(--s); background: #fff; }
+  .finishline { left: var(--f); background: repeating-conic-gradient(#111 0 25%, #fff 0 50%) 0 0 / 14px 14px; }
+  .meter { position: absolute; top: 4px; color: rgba(255,255,255,.7); font-weight: 900; font-size: 14px; transform: translateX(-50%); z-index: 1; }
+  .runner { position: absolute; bottom: 0; transform: translateX(-62%); transition: left .25s linear; z-index: 2; }
+  .runner .person { --pw: var(--rw); --tf: var(--rf); }
+  .runner .rank { position: absolute; right: -6px; top: -4px; background: var(--gold); color: var(--ink); border: 2px solid var(--ink); border-radius: 999px; font-weight: 900; font-size: var(--rf); min-width: 1.8em; text-align: center; padding: 0 4px; z-index: 3; }
+  .countdown { position: fixed; inset: 0; display: grid; place-items: center; z-index: 4; pointer-events: none; }
+  .countdown b { font-size: 26vh; font-weight: 900; color: #fff; -webkit-text-stroke: 6px var(--ink); paint-order: stroke fill; text-shadow: 0 10px 0 var(--ink); animation: pop .9s ease-out; }
+  @keyframes pop { from { transform: scale(1.8); opacity: 0; } 30% { opacity: 1; } }
+
+  /* 결과 */
+  .result { height: 100%; display: flex; flex-direction: column; align-items: center; padding: 4vh 3vw 10vh; gap: 2.4vh; overflow: auto; }
+  .result .kicker { background: var(--ink); color: #fff; font-weight: 900; padding: 6px 20px; border-radius: 999px; font-size: clamp(16px, 1.6vw, 24px); }
+  .headline { font-size: clamp(36px, 5vw, 84px); font-weight: 900; color: #fff; -webkit-text-stroke: 2px var(--ink); paint-order: stroke fill; text-shadow: 0 5px 0 var(--ink); text-align: center; line-height: 1.15; }
+  .awards { display: grid; grid-template-columns: 1fr 1fr; gap: 3vw; width: min(1300px, 94vw); }
+  .award { background: rgba(255,255,255,.95); border: 5px solid var(--ink); border-radius: 26px; padding: 2.4vh 2vw; text-align: center; box-shadow: 0 8px 0 rgba(0,0,0,.2); }
+  .award.first { border-color: var(--gold); box-shadow: 0 8px 0 #B98510; }
+  .award .lbl { display: inline-block; font-weight: 900; font-size: clamp(18px, 1.8vw, 28px); background: var(--gold); padding: 4px 18px; border-radius: 999px; }
+  .award .nm { font-weight: 900; font-size: clamp(34px, 4.4vw, 76px); margin-top: 1vh; }
+  .award .sb { font-size: clamp(16px, 1.6vw, 26px); color: var(--muted); font-weight: 700; }
+  .award .people { display: flex; justify-content: center; gap: 12px; margin: 1vh 0; flex-wrap: wrap; }
+  .award .people .person { --pw: clamp(60px, 6vw, 110px); --tf: clamp(12px, 1vw, 16px); }
+  .tables { display: grid; grid-template-columns: 1fr 1fr; gap: 3vw; width: min(1300px, 94vw); }
+  .tbl { background: rgba(255,255,255,.93); border-radius: 18px; padding: 14px 20px; border: 3px solid var(--ink); }
+  .tbl h3 { margin: 0 0 8px; font-size: clamp(16px, 1.5vw, 22px); }
+  .tbl .r { display: grid; grid-template-columns: 2.2em 1fr auto; gap: 10px; font-size: clamp(15px, 1.4vw, 21px); padding: 5px 0; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+  .tbl .r b { text-align: right; }
+</style>
+</head>
+<body>
+<div class="scene" id="scene"></div>
+<div id="app"></div>
+<div class="controls" id="controls"></div>
+<div class="countdown" id="cd"></div>
+<script type="module" src="host.js"></script>
+</body>
+</html>

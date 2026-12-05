@@ -1,0 +1,81 @@
+@import url("https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css");
+
+:root {
+  --ink: #1D2433;
+  --muted: #5B6578;
+  --paper: #FFFDF7;
+  --gold: #F2B632;
+  --red: #E2574C;
+  --blue: #2F6FD0;
+  --track: #C8553D;
+  --line: rgba(29, 36, 51, .12);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  font-family: "Pretendard", system-ui, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  color: var(--ink); background: #CDEEFF;
+}
+button { font: inherit; cursor: pointer; border: 0; }
+.btn {
+  background: var(--blue); color: #fff; font-weight: 800; border-radius: 14px;
+  padding: 14px 22px; font-size: 18px; box-shadow: 0 4px 0 rgba(0,0,0,.18);
+}
+.btn:active { transform: translateY(2px); box-shadow: 0 2px 0 rgba(0,0,0,.18); }
+.btn.ghost { background: #fff; color: var(--ink); }
+.btn.red { background: var(--red); }
+.btn.gold { background: var(--gold); color: var(--ink); }
+.muted { color: var(--muted); }
+
+/* ---------- 배경 ---------- */
+.scene { position: fixed; inset: 0; z-index: 0; overflow: hidden; }
+.scene-svg { width: 100%; height: 100%; display: block; }
+.bunt { animation: sway 3s ease-in-out infinite alternate; transform-origin: 800px 0; }
+@keyframes sway { from { transform: rotate(-.4deg); } to { transform: rotate(.4deg); } }
+.sun { animation: pulse 4s ease-in-out infinite alternate; transform-origin: 1430px 120px; }
+@keyframes pulse { to { transform: scale(1.06); } }
+
+/* ---------- 캐릭터 ---------- */
+.person { position: relative; width: var(--pw, 64px); display: flex; flex-direction: column; align-items: center; }
+.person svg { width: 100%; height: auto; display: block; overflow: visible; filter: drop-shadow(0 3px 2px rgba(0,0,0,.25)); }
+.person .tag {
+  background: #fff; border: 2px solid var(--c); color: var(--ink); font-weight: 800;
+  font-size: var(--tf, 14px); line-height: 1.2; padding: 2px 8px; border-radius: 999px;
+  white-space: nowrap; margin-bottom: 2px; box-shadow: 0 2px 0 rgba(0,0,0,.12);
+}
+.person .bd, .person g[class^="arm"], .person g[class^="leg"] { transform-box: view-box; }
+.person .armF, .person .armB { transform-origin: 30px 42px; }
+.person .legF, .person .legB { transform-origin: 30px 72px; }
+.person .bd { transform-origin: 30px 104px; }
+
+.person.idle .bd { animation: bob 1.6s ease-in-out infinite; animation-delay: var(--d, 0s); }
+.person.idle .armF { transform: rotate(-12deg); }
+.person.idle .armB { transform: rotate(12deg); }
+@keyframes bob { 50% { transform: translateY(-3px); } }
+
+.person.run .bd { animation: runbob .32s ease-in-out infinite; }
+.person.run .legF { animation: swing .32s ease-in-out infinite alternate; }
+.person.run .legB { animation: swing .32s ease-in-out infinite alternate-reverse; }
+.person.run .armF { animation: swingArm .32s ease-in-out infinite alternate-reverse; }
+.person.run .armB { animation: swingArm .32s ease-in-out infinite alternate; }
+@keyframes swing { from { transform: rotate(-38deg); } to { transform: rotate(38deg); } }
+@keyframes swingArm { from { transform: rotate(-55deg); } to { transform: rotate(55deg); } }
+@keyframes runbob { 0%,100% { transform: rotate(9deg) translateY(0); } 50% { transform: rotate(9deg) translateY(-4px); } }
+
+.person.cheer .bd { animation: jump .6s ease-in-out infinite; }
+.person.cheer .armF { animation: wave .6s ease-in-out infinite alternate; }
+.person.cheer .armB { animation: wave .6s ease-in-out infinite alternate-reverse; }
+@keyframes jump { 50% { transform: translateY(-7px); } }
+@keyframes wave { from { transform: rotate(120deg); } to { transform: rotate(160deg); } }
+
+/* ---------- 타이틀 ---------- */
+.titlebox { text-align: center; }
+.titlebox .sub {
+  display: inline-block; background: var(--blue); color: #fff; font-weight: 900;
+  padding: 6px 18px; border-radius: 999px; letter-spacing: .08em;
+}
+.titlebox .main {
+  font-weight: 900; letter-spacing: -.02em; line-height: 1.05; margin: 8px 0 0;
+  color: #fff; -webkit-text-stroke: 2px var(--ink); paint-order: stroke fill;
+  text-shadow: 0 5px 0 var(--ink), 0 8px 16px rgba(0,0,0,.25);
+}
