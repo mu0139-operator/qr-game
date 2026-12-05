@@ -2,7 +2,7 @@
 import {
   db, TEAMS, TEAM_KEYS, ROLES, ROLE_KEYS, RACE_M, TITLE_SUB, TITLE_MAIN,
   GAMES, NUNCHI_QS, NUNCHI_PTS, SEC10, gameTitle, answerersOf, optionsOf, scoreChoice, sec10RoundPts,
-  beats, infoOf, personHtml, cupHtml, fmt, esc, store
+  beats, infoOf, personHtml, cupHtml, fmt, esc, store, computeOverall
 } from "./common.js";
 import { sfx } from "./sound.js";
 
@@ -10,7 +10,7 @@ const app = document.getElementById("app");
 let pid = store("pid");
 if (!pid) { pid = "p" + Math.random().toString(36).slice(2, 10); store("pid", pid); }
 
-const S = { state: { phase: "lobby" }, players: {}, race: {}, game: {}, results: null };
+const S = { state: { phase: "lobby" }, players: {}, race: {}, game: {}, results: null, history: {} };
 let viewKey = "", editing = false, tickFn = null, upd = null;
 
 db.listen("state", (v) => { S.state = v || { phase: "lobby" }; render(); });
@@ -18,6 +18,7 @@ db.listen("players", (v) => { S.players = v || {}; render(); });
 db.listen("race", (v) => { S.race = v || {}; render(); });
 db.listen("game", (v) => { S.game = v || {}; render(); });
 db.listen("results", (v) => { S.results = v; render(); });
+db.listen("history", (v) => { S.history = v || {}; render(); });
 setInterval(() => tickFn?.(), 100);
 
 const me = () => S.players[pid];
@@ -37,6 +38,7 @@ function render() {
   else if (ph === "race") key = "watch";
   else if (ph === "game" && S.game.id === st.id && GAMES[st.game]) key = `game:${st.id}:${st.round}:${st.step}:${st.step === "reveal" ? JSON.stringify(R_().ans || R_().target || {}) : ""}`;
   else if (ph === "game") key = "wait";
+  else if (ph === "overall") key = `overall:${st.id}:${JSON.stringify(S.history || {}).length}`;
   else if (ph === "result") key = `result:${st.id}:${S.results?.ranking ? 1 : 0}`;
   else key = `lobby:${me().name}:${me().team}`;
   if (key === viewKey) { upd?.(); return; }
@@ -48,6 +50,7 @@ function render() {
   else if (key === "wait") shell(`<div class="card pxbox"><p class="msg">불러오는 중…</p></div>`);
   else if (key.startsWith("game:")) gameView();
   else if (key.startsWith("result")) resultView();
+  else if (key.startsWith("overall")) overallView();
   else lobbyView();
 }
 
@@ -375,4 +378,18 @@ function teamResultView(R) {
     <div class="hero">${personHtml(pid, me()?.name || "", myKey || "", mineWon ? "cheer" : "idle")}</div>
     ${TEAMS[myKey] ? `<div class="card pxbox"><p class="msg">${mineWon ? "우리 과 우승! 🎉" : "수고하셨어요!"}</p></div>` : ""}`);
   setTimeout(() => (mineWon ? sfx.fanfare() : sfx.goal()), 300);
+}
+
+// 종합 결과: 순위 점수 합계로 1·2·3위 과
+function overallView() {
+  const ov = computeOverall(S.history);
+  const myKey = me()?.team;
+  const champ = ov.teams.some((t) => t.key === myKey && t.rank === 1);
+  const medal = ["", "🥇", "🥈", "🥉"];
+  shell(`<p class="big pxtext" style="font-size:36px">🏆 종합 결과</p>
+    <div class="card pxbox"><p class="muted" style="margin:0">${ov.games.length}개 게임 순위 점수 합계</p>
+      ${ov.teams.map((t) => `<p class="msg team-row ${t.key === myKey ? "mine" : ""}" style="--c:${TEAMS[t.key].color}">${medal[t.rank] || ""} ${t.rank}위 ${esc(t.name)} · ${t.total}점</p>`).join("")}</div>
+    <div class="hero">${personHtml(pid, me()?.name || "", myKey || "", champ ? "cheer" : "idle")}</div>
+    ${TEAMS[myKey] ? `<div class="card pxbox"><p class="msg">${champ ? "우리 과 종합 우승! 🎉" : "모두 수고하셨어요!"}</p></div>` : ""}`);
+  setTimeout(() => (champ ? sfx.fanfare() : sfx.goal()), 1700);
 }

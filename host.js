@@ -2,7 +2,8 @@
 import {
   db, ROOM, MOCK, TEAMS, TEAM_KEYS, ROLES, ROLE_KEYS, RACE_M, TITLE_SUB, TITLE_MAIN,
   GAMES, CHOICE_GAMES, NUNCHI_QS, NUNCHI_PTS, SEC10, gameTitle, answerersOf, optionsOf, scoreChoice, sec10RoundPts,
-  HANDS, beats, infoOf, personHtml, cupHtml, fmt, esc, computeResults, computeGameResults
+  HANDS, beats, infoOf, personHtml, cupHtml, fmt, esc, computeResults, computeGameResults,
+  historyKey, historyEntry, computeOverall, RANK_PTS
 } from "./common.js";
 import { ROOM_CODE } from "./firebase-config.js";
 import { sfx, isMuted, setMuted } from "./sound.js";
@@ -10,7 +11,7 @@ import { sfx, isMuted, setMuted } from "./sound.js";
 const $ = (q) => document.querySelector(q);
 const app = $("#app"), controls = $("#controls"), cdEl = $("#cd");
 
-const S = { state: { phase: "lobby" }, players: {}, race: {}, game: {}, results: null };
+const S = { state: { phase: "lobby" }, players: {}, race: {}, game: {}, results: null, history: {} };
 let viewKey = "", view = null;
 
 // 소리 켜기/끄기 버튼
@@ -30,6 +31,7 @@ db.listen("players", (v) => {
 });
 db.listen("race", (v) => { S.race = v || {}; if (S.state.phase === "race") { render(); updateRace(); checkEnd(); } });
 db.listen("game", (v) => { S.game = v || {}; if (S.state.phase === "game") { render(); view?.update?.(); } });
+db.listen("history", (v) => { S.history = v || {}; if (S.state.phase === "lobby" && viewKey === "lobby") lobbyView(false); if (S.state.phase === "overall") render(true); });
 db.listen("results", (v) => { S.results = v; if (S.state.phase === "result") render(true); });
 
 const plist = () => Object.entries(S.players)
@@ -63,6 +65,7 @@ function render(force = false) {
   if (ph === "race") { if (S.race.id === st.id) raceView(); else viewKey = ""; }
   else if (ph === "game") { if (S.game.id === st.id && GAMES[st.game]) view = gameView(); else viewKey = ""; }
   else if (ph === "result") resultView();
+  else if (ph === "overall") overallView();
 }
 
 // ---------- 첫 화면 (로비) ----------
@@ -81,7 +84,7 @@ function lobbyView(fresh) {
     app.innerHTML = `<div class="lobby">
       <div class="lobby-top">
         <div class="titlebox"><span class="sub">${esc(TITLE_SUB)}</span><h1 class="main pxtext">${esc(TITLE_MAIN)}</h1>
-          <div class="counts" id="counts"></div></div>
+          <div class="counts" id="counts"></div><div class="counts scoreboard" id="scoreboard"></div></div>
         <div class="qrcard"><div id="qr"></div><div class="cap">📱 QR 찍고 입장!</div></div>
       </div>
       <div id="crowdWrap" style="display:contents"></div>
@@ -116,7 +119,7 @@ function lobbyView(fresh) {
   setControls([
     { label: "참가자 초기화", cls: "ghost", on: (e) => {
       if (!armed) { armed = true; e.target.textContent = "한 번 더 누르면 모두 내보내요"; e.target.classList.add("red"); return; }
-      db.update("", { players: null, race: null, game: null, results: null, state: { phase: "lobby" } });
+      db.update("", { players: null, race: null, game: null, results: null, history: null, state: { phase: "lobby" } });
     } },
     { label: "🏃 100M 달리기", cls: "gold", disabled: off, on: startRace },
     { label: "✊ 청장님을 이겨라", disabled: off, on: () => startGame("rps", "boss") },
@@ -124,8 +127,14 @@ function lobbyView(fresh) {
     { label: "⚪ 홀짝 맞히기", disabled: off, on: () => startGame("oddeven") },
     { label: "🥤 컵 아래 숨기기", disabled: off, on: () => startGame("cup") },
     { label: "👀 눈치 게임", disabled: off, on: () => startGame("nunchi") },
-    { label: "⏱️ 10초 맞히기", disabled: off, on: () => startGame("sec10") }
+    { label: "⏱️ 10초 맞히기", disabled: off, on: () => startGame("sec10") },
+    { label: `🏆 종합 결과 발표 (${Object.keys(S.history || {}).length}게임)`, cls: "red", disabled: !Object.keys(S.history || {}).length, on: () => db.update("", { state: { phase: "overall", id: String(Date.now()) } }) }
   ]);
+  // 종합 점수 현황 (로비 상단)
+  const ov = computeOverall(S.history);
+  const sb = $("#scoreboard");
+  if (sb) sb.innerHTML = ov.games.length ? `<span class="sb-title">종합 점수 (${ov.games.length}게임)</span>` +
+    ov.teams.map((t) => `<span class="count" style="--c:${TEAMS[t.key].color}">${t.name} ${t.total}점</span>`).join("") : "";
 }
 
 // ---------- 100M 달리기 ----------
@@ -239,7 +248,7 @@ async function endRace() {
   const fin = S.race.finish || {};
   const endMs = Math.max(db.now() - S.state.startAt, ...Object.values(fin), 0);
   const results = computeResults(S.race.roster || [], S.players, fin, endMs);
-  await db.update("", { results, state: { phase: "result", id: S.state.id } });
+  await db.update("", { results, [`history/${historyKey("race")}`]: historyEntry(results), state: { phase: "result", id: S.state.id } });
 }
 
 // ---------- 라운드형 게임 공통 ----------
@@ -259,7 +268,7 @@ const nextRoundState = () => {
 async function finishGame() {
   const st = S.state;
   const results = computeGameResults(st.game, st.mode, S.players, S.game?.rounds || {});
-  await db.update("", { results, state: { phase: "result", id: st.id } });
+  await db.update("", { results, [`history/${historyKey(st.game, st.mode)}`]: historyEntry(results), state: { phase: "result", id: st.id } });
 }
 function roundControls(revealed) {
   const st = S.state, last = st.round >= GAMES[st.game].rounds;
@@ -573,6 +582,35 @@ function teamResultView(R) {
     { label: "로비로", cls: "ghost", on: () => db.update("", { state: { phase: "lobby" } }) },
     { label: "🔁 다시 하기", on: () => startGame(R.game, R.mode) }
   ]);
+}
+
+// ---------- 종합 결과 (순위 점수 합계) ----------
+function overallView() {
+  const ov = computeOverall(S.history);
+  const champs = ov.teams.filter((t) => t.rank === 1).map((t) => t.name).join(", ") || "-";
+  const slot = (t) => {
+    if (!t) return `<div class="pod empty"></div>`;
+    const members = plist().filter((p) => p.team === t.key).slice(0, 8);
+    return `<div class="pod p${Math.min(t.rank, 3)}">
+      <div class="pod-people">${members.map((m) => personHtml(m.pid, m.name, m.team, t.rank === 1 ? "cheer" : "idle")).join("")}</div>
+      <div class="pod-name" style="--c:${TEAMS[t.key].color}">${esc(t.name)}</div>
+      <div class="pod-score">종합 ${t.total}점 · 우승 ${t.wins}회</div>
+      <div class="pod-blk" style="--c:${TEAMS[t.key].color}"><span>${t.rank}위</span></div></div>`;
+  };
+  app.innerHTML = `<div class="result team-result overall">
+    <span class="kicker">🏆 ${esc(TITLE_SUB)} ${esc(TITLE_MAIN)} 종합 결과</span>
+    <div class="headline pxtext">종합 우승 ${esc(champs)}</div>
+    <div class="ov-body">
+      <div class="podium">${slot(ov.teams[1])}${slot(ov.teams[0])}${slot(ov.teams[2])}</div>
+      <div class="tbl ov-tbl"><h3>게임별 순위 점수 (1위 ${RANK_PTS[1]} · 2위 ${RANK_PTS[2]} · 3위 ${RANK_PTS[3]}점)</h3>
+        <div class="r head" style="grid-template-columns:1fr repeat(${ov.teams.length},5.2em)"><span>게임</span>${ov.teams.map((t) => `<b style="color:${TEAMS[t.key].color}">${esc(TEAMS[t.key].short)}</b>`).join("")}</div>
+        ${ov.games.map((g, i) => `<div class="r" style="grid-template-columns:1fr repeat(${ov.teams.length},5.2em)"><span>${esc(g.title)}</span>${ov.teams.map((t) => `<b>${t.per[i]}</b>`).join("")}</div>`).join("")}
+        <div class="r total" style="grid-template-columns:1fr repeat(${ov.teams.length},5.2em)"><span>합계</span>${ov.teams.map((t) => `<b>${t.total}</b>`).join("")}</div>
+      </div></div>
+  </div>`;
+  sfx.drumroll(1.6);
+  setTimeout(() => { sfx.fanfare(); startFireworks(14000); }, 1650);
+  setControls([{ label: "로비로", cls: "ghost", on: () => db.update("", { state: { phase: "lobby" } }) }]);
 }
 
 function celebrate() { sfx.fanfare(); startFireworks(); }

@@ -311,3 +311,22 @@ export function cupHtml(label, { lifted = false, ball = false, color = "#E2574C"
     <div class="cup-floor">${ball ? ballSvg : ""}</div>
     ${label ? `<div class="cup-label">${esc(label)}</div>` : ""}</div>`;
 }
+
+// ---------- 종합 집계 (순위 점수: 1위 3점 · 2위 2점 · 3위 1점) ----------
+export const RANK_PTS = { 1: 3, 2: 2, 3: 1 };
+export const historyKey = (game, mode) => (game === "rps" ? `rps-${mode}` : game);
+// 게임 결과 하나를 종합 집계용으로 줄여서 저장
+export const historyEntry = (R) => ({
+  title: R.kind === "race" ? "100M 달리기" : R.title, at: Date.now(),
+  teams: Object.fromEntries((R.teams || []).map((t) => [t.key, t.rank]))
+});
+export function computeOverall(history) {
+  const games = Object.entries(history || {}).sort((a, b) => a[1].at - b[1].at);
+  const teams = TEAM_KEYS.map((key) => {
+    const per = games.map(([, g]) => RANK_PTS[g.teams?.[key]] || 0);
+    return { key, name: TEAMS[key].name, per, total: per.reduce((a, b) => a + b, 0), wins: games.filter(([, g]) => g.teams?.[key] === 1).length };
+  });
+  teams.sort((a, b) => b.total - a.total || b.wins - a.wins);
+  teams.forEach((t, i) => (t.rank = i > 0 && t.total === teams[i - 1].total && t.wins === teams[i - 1].wins ? teams[i - 1].rank : i + 1));
+  return { games: games.map(([k, g]) => ({ key: k, title: g.title })), teams };
+}
