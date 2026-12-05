@@ -217,19 +217,32 @@ let rpsTimer = null;
 function resultView() {
   const R = S.results;
   if (!R?.ranking) return shell(`<div class="card pxbox"><p class="msg">결과 집계 중…</p></div>`);
-  const isRps = R.kind === "rps";
+  if (R.kind !== "race") return teamResultView(R);
   const wl = R.winners || [];
   const w = (wl.length > 3 ? `${wl.slice(0, 3).map((x) => x.name).join(", ")} 외 ${wl.length - 3}명` : wl.map((x) => x.name).join(", ")) || "-";
   const tops = (R.teams || []).filter((t) => t.rank === 1).map((t) => t.name).join(", ") || "-";
   const mine = R.ranking.find((r) => r.pid === pid);
   const myTeam = (R.teams || []).find((t) => t.key === me()?.team);
   const iWon = wl.some((x) => x.pid === pid);
-  const myRec = !mine ? "" : isRps ? `내 점수 ${mine.pts}점 · ${mine.rank}등` : mine.t != null ? `내 기록 ${fmt(mine.t)} · ${mine.rank}등` : "미완주";
+  const myRec = !mine ? "" : mine.t != null ? `내 기록 ${fmt(mine.t)} · ${mine.rank}등` : "미완주";
   shell(`<p class="big pxtext" style="font-size:40px">🏁 경기 종료</p>
-    <div class="card pxbox"><p class="muted" style="margin:0">${isRps ? `${esc(ROLES[R.mode]?.name || "")}을 이겨라` : "100M 달리기"} 결과</p>
+    <div class="card pxbox"><p class="muted" style="margin:0">100M 달리기 결과</p>
       <p class="msg" style="font-size:24px;margin:8px 0">🥇 1등 ${esc(w)}</p>
       <p class="msg" style="font-size:24px;margin:8px 0">🏆 우승과 ${esc(tops)}</p></div>
     <div class="hero">${personHtml(pid, me()?.name || "", me()?.team || "", iWon ? "cheer" : "idle")}</div>
     <div class="card pxbox">${mine ? `<p class="msg">${myRec}</p>` : `<p class="msg">수고하셨어요!</p>`}
-      ${myTeam ? `<p class="muted">${esc(myTeam.name)} ${myTeam.rank}위 · 평균 ${isRps ? `${myTeam.avg}점` : fmt(myTeam.avg)}</p>` : ""}</div>`);
+      ${myTeam ? `<p class="muted">${esc(myTeam.name)} ${myTeam.rank}위 · 평균 ${fmt(myTeam.avg)}</p>` : ""}</div>`);
+}
+
+// 단체전 결과: 1·2·3위 과만 보여 줌
+function teamResultView(R) {
+  const title = R.kind === "rps" ? `${ROLES[R.mode]?.name || ""}을 이겨라` : "";
+  const myKey = me()?.team;
+  const mineWon = (R.teams || []).some((t) => t.key === myKey && t.rank === 1);
+  const medal = ["", "🥇", "🥈", "🥉"];
+  shell(`<p class="big pxtext" style="font-size:40px">🏁 경기 종료</p>
+    <div class="card pxbox"><p class="muted" style="margin:0">${esc(title)} 결과 · 단체전</p>
+      ${(R.teams || []).slice(0, 3).map((t) => `<p class="msg team-row ${t.key === myKey ? "mine" : ""}" style="--c:${TEAMS[t.key].color}">${medal[t.rank] || ""} ${t.rank}위 ${esc(t.name)}</p>`).join("")}</div>
+    <div class="hero">${personHtml(pid, me()?.name || "", myKey || "", mineWon ? "cheer" : "idle")}</div>
+    ${TEAMS[myKey] ? `<div class="card pxbox"><p class="msg">${mineWon ? "우리 과 우승! 🎉" : "수고하셨어요!"}</p></div>` : ""}`);
 }

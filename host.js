@@ -223,6 +223,7 @@ function resultView() {
   const R = S.results;
   if (!R?.ranking) { app.innerHTML = ""; viewKey = ""; return; }
   const isRps = R.kind === "rps";
+  if (R.kind !== "race") return teamResultView(R);   // 100M 달리기 외 게임은 단체전 결과만
   const w = R.winners || [], top = R.teams?.[0];
   const topTeams = (R.teams || []).filter((t) => t.rank === 1);
   const names = (list, max) => list.length > max ? `${list.slice(0, max).map((x) => x.name).join(", ")} 외 ${list.length - max}명` : list.map((x) => x.name).join(", ");
@@ -256,6 +257,34 @@ function resultView() {
     { label: "로비로", cls: "ghost", on: () => db.update("", { state: { phase: "lobby" } }) },
     isRps ? { label: "🔁 다시 하기", on: () => startRps(R.mode) } : { label: "🔁 다시 달리기", on: startRace }
   ]);
+}
+
+// ---------- 단체전 결과 (1·2·3위 과 시상대) ----------
+const GAME_TITLE = (R) => R.kind === "rps" ? `✊ ${RPS_TITLE(R.mode)}` : "";
+function teamResultView(R) {
+  const teams = R.teams || [];
+  const unit = (t) => R.kind === "rps" ? `평균 ${t.avg}점` : String(t.avg);
+  const firsts = teams.filter((t) => t.rank === 1).map((t) => t.name).join(", ") || "-";
+  // 시상대 배치: 2위 · 1위 · 3위 (동점이면 같은 순위)
+  const slot = (t, place) => {
+    if (!t) return `<div class="pod empty"></div>`;
+    const members = plist().filter((p) => p.team === t.key).slice(0, 6);
+    return `<div class="pod p${Math.min(t.rank, 3)}">
+      <div class="pod-people">${members.map((m) => personHtml(m.pid, m.name, m.team, t.rank === 1 ? "cheer" : "idle")).join("")}</div>
+      <div class="pod-name" style="--c:${TEAMS[t.key].color}">${esc(t.name)}</div>
+      <div class="pod-score">${unit(t)}</div>
+      <div class="pod-blk" style="--c:${TEAMS[t.key].color}"><span>${t.rank}위</span></div></div>`;
+  };
+  app.innerHTML = `<div class="result team-result">
+    <span class="kicker">${esc(GAME_TITLE(R))} 결과 · 단체전</span>
+    <div class="headline pxtext">우승과 ${esc(firsts)}</div>
+    <div class="podium">${slot(teams[1], 2)}${slot(teams[0], 1)}${slot(teams[2], 3)}</div>
+  </div>`;
+  startFireworks();
+  setControls([
+    { label: "로비로", cls: "ghost", on: () => db.update("", { state: { phase: "lobby" } }) },
+    R.kind === "rps" ? { label: "🔁 다시 하기", on: () => startRps(R.mode) } : null
+  ].filter(Boolean));
 }
 
 // ---------- 가위바위보 (청장님을 이겨라 / 국장님을 이겨라) ----------

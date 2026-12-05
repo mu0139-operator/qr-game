@@ -80,6 +80,21 @@
   .rps-col .winners .person { --pw: 38px; --tf: 10px; }
   .rps-col .more { align-self: center; font-size: 14px; }
 
+  /* 단체전 시상대 */
+  .team-result { justify-content: flex-start; }
+  .podium { flex: 1; display: grid; grid-template-columns: repeat(3, 1fr); align-items: end; gap: 2vw; width: min(1300px, 94vw); padding-bottom: 2vh; }
+  .pod { display: flex; flex-direction: column; align-items: center; gap: 1vh; }
+  .pod-people { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 6px; max-width: 100%; }
+  .pod-people .person { --pw: clamp(44px, 4.4vw, 76px); --tf: clamp(10px, .9vw, 14px); }
+  .pod-name { font-family: "Galmuri11B", monospace; font-size: clamp(24px, 2.8vw, 48px); background: #fff; border: 5px solid var(--ink); box-shadow: 5px 5px 0 var(--c); padding: 4px 16px; text-align: center; }
+  .pod-score { font-size: clamp(16px, 1.6vw, 26px); background: var(--paper); border: 3px solid var(--ink); padding: 2px 12px; }
+  .pod-blk { width: 100%; background: var(--c); border: 6px solid var(--ink); box-shadow: 8px 8px 0 var(--ink); display: flex; justify-content: center; padding-top: 2vh; }
+  .pod-blk span { font-family: "Galmuri11B", monospace; color: #fff; font-size: clamp(36px, 4.6vw, 80px); text-shadow: 4px 4px 0 var(--ink); }
+  .pod.p1 .pod-blk { height: 30vh; }
+  .pod.p2 .pod-blk { height: 21vh; }
+  .pod.p3 .pod-blk { height: 14vh; }
+  .pod.p1 .pod-name { font-size: clamp(30px, 3.4vw, 60px); background: #FFF3C4; }
+
   /* 결과 */
   .result { height: 100%; display: flex; flex-direction: column; align-items: center; padding: 3vh 3vw 9vh; gap: 2.2vh; overflow: auto; }
   .result .kicker { background: var(--ink); color: #fff; padding: 6px 18px; font-family: "Galmuri11B", monospace; font-size: clamp(16px, 1.5vw, 22px); }
