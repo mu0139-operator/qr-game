@@ -2,7 +2,7 @@
 import {
   db, TEAMS, TEAM_KEYS, ROLES, ROLE_KEYS, RACE_M, TITLE_SUB, TITLE_MAIN,
   GAMES, NUNCHI_QS, NUNCHI_PTS, SEC10, gameTitle, answerersOf, optionsOf, scoreChoice, sec10RoundPts,
-  beats, infoOf, personHtml, cupHtml, fmt, esc, store, computeOverall, titleHtml
+  beats, infoOf, personHtml, cupHtml, fmt, esc, store, computeOverall, titleHtml, HANDS, HAND_KEYS
 } from "./common.js";
 import { sfx } from "./sound.js";
 
@@ -36,7 +36,7 @@ function render() {
   if (!me() || editing) key = "join";
   else if (ph === "race" && inRace) key = `race:${st.id}`;
   else if (ph === "race") key = "watch";
-  else if (ph === "game" && S.game.id === st.id && GAMES[st.game]) key = `game:${st.id}:${st.round}:${st.step}:${st.step === "reveal" ? JSON.stringify(R_().ans || R_().target || {}) : ""}`;
+  else if (ph === "game" && S.game.id === st.id && GAMES[st.game]) key = `game:${st.id}:${st.round}:${st.step}:${st.step === "reveal" ? JSON.stringify(R_().ans || R_().target || R_().cpu || {}) + Object.keys(S.game?.alive || {}).length : ""}`;
   else if (ph === "game") key = "wait";
   else if (ph === "overall") key = `overall:${st.id}:${JSON.stringify(S.history || {}).length}`;
   else if (ph === "result") key = `result:${st.id}:${S.results?.ranking ? 1 : 0}`;
@@ -186,7 +186,67 @@ function raceUpdate() {
 function gameView() {
   const st = S.state;
   if (st.game === "sec10") return st.step === "setup" ? secSetupView() : st.step === "run" ? secRunView() : secRevealView();
+  if (st.game === "rpss") return st.step === "reveal" ? survRevealView() : survPickView();
   return st.step === "reveal" ? choiceRevealView() : choicePickView();
+}
+
+// ---------- 가위바위보 서바이벌 (개인전) ----------
+const amAlive = () => !!S.game?.alive?.[pid];
+const aliveCount = () => Object.keys(S.game?.alive || {}).length;
+function survPickView() {
+  const st = S.state, n = st.round, my = me();
+  const title = `🤖 가위바위보 서바이벌 · ROUND ${n}`;
+  if (!amAlive()) {
+    const out = S.game?.elim?.[pid];
+    shell(`<p class="msg pxtext">${esc(title)}</p>
+      <div class="hero">${personHtml(pid, my.name, my.team, "idle")}</div>
+      <div class="card pxbox"><p class="msg">${out ? `${out}라운드에서 탈락했어요` : "이번 게임은 관전해요"}</p>
+        <p class="muted">생존자 ${aliveCount()}명을 응원해 주세요!</p></div>`);
+    return;
+  }
+  const path = `game/rounds/r${n}/picks/${pid}`;
+  const mine = () => R_().picks?.[pid];
+  shell(`<p class="msg pxtext">${esc(title)}</p>
+    <p class="big pxtext" id="tm" style="font-size:64px"></p>
+    <div class="card pxbox"><p class="msg">로봇을 이겨야 살아남아요!</p>
+      <p class="muted" id="hint">지거나 비기거나 안 내면 탈락 · 생존 ${aliveCount()}명</p></div>
+    <div class="hands n3" id="opts"></div>`);
+  const paint = () => {
+    if (!$("opts")) return;
+    $("opts").innerHTML = HAND_KEYS.map((h) => `<button class="hand-btn ${mine() === h ? "on" : ""}" data-k="${h}"><span>${HANDS[h].icon}</span>${HANDS[h].name}</button>`).join("");
+    document.querySelectorAll("#opts .hand-btn").forEach((b) => (b.onclick = () => { if (db.now() > st.endAt) return; sfx.pick(); db.set(path, b.dataset.k); }));
+    if (mine()) $("hint").textContent = `${HANDS[mine()].name}을(를) 냈어요 · 바꾸려면 다시 누르세요`;
+  };
+  let lastSec = null;
+  tickFn = () => {
+    const tm = $("tm"); if (!tm) return;
+    const sec = Math.max(0, Math.ceil((st.endAt - db.now()) / 1000));
+    if (sec !== lastSec) { lastSec = sec; tm.textContent = sec; if (sec > 0 && sec <= 3) sfx.tick(); }
+  };
+  let shown = mine();
+  upd = () => { if (mine() !== shown) { shown = mine(); paint(); } };
+  paint(); tickFn();
+}
+
+function survRevealView() {
+  const st = S.state, n = st.round, my = me(), rd = R_();
+  const pick = rd.picks?.[pid], cpu = rd.cpu;
+  // 생존 여부는 낸 손과 로봇 손으로 바로 계산 (생존 명단 갱신을 기다리지 않음)
+  const wasIn = amAlive() || S.game?.elim?.[pid] === n;
+  const beforeIds = Object.keys(S.game?.alive || {}).concat(Object.entries(S.game?.elim || {}).filter(([, r]) => r === n).map(([id]) => id));
+  const survivors = rd.void ? beforeIds.length : beforeIds.filter((id) => beats(rd.picks?.[id], cpu)).length;
+  const iSurvive = beats(pick, cpu);
+  let msg, cls = "idle", snd = null;
+  if (!wasIn) msg = `생존자 ${survivors}명 남았어요`;
+  else if (rd.void) { msg = "모두 탈락이라 이번 라운드는 무효! 다시 해요"; snd = "draw"; }
+  else if (iSurvive) { msg = survivors === 1 ? "최후의 1인! 우승이에요! 👑" : `살아남았어요! (생존 ${survivors}명)`; cls = "cheer"; snd = "win"; }
+  else { msg = !pick ? "안 내서 탈락했어요" : beats(cpu, pick) ? "졌어요… 탈락!" : "비겨서 탈락!"; snd = "lose"; }
+  shell(`<p class="msg pxtext">ROUND ${n} 결과</p>
+    <div class="vs pxbox"><div><div class="muted">로봇</div><div class="hand-big">${HANDS[cpu]?.icon || "?"}</div></div>
+      ${wasIn ? `<div class="vs-x">VS</div><div><div class="muted">나</div><div class="hand-big">${HANDS[pick]?.icon || "—"}</div></div>` : ""}</div>
+    <div class="hero">${personHtml(pid, my.name, my.team, cls)}</div>
+    <div class="card pxbox"><p class="msg">${msg}</p></div>`);
+  if (snd) setTimeout(() => sfx[snd](), 1200);
 }
 
 function choicePickView() {
@@ -349,6 +409,7 @@ function secRevealView() {
 function resultView() {
   const R = S.results;
   if (!R?.ranking) return shell(`<div class="card pxbox"><p class="msg">결과 집계 중…</p></div>`);
+  if (R.kind === "solo") return soloResultView(R);
   if (R.kind !== "race") return teamResultView(R);
   const wl = R.winners || [];
   const w = (wl.length > 3 ? `${wl.slice(0, 3).map((x) => x.name).join(", ")} 외 ${wl.length - 3}명` : wl.map((x) => x.name).join(", ")) || "-";
@@ -392,4 +453,18 @@ function overallView() {
     <div class="hero">${personHtml(pid, me()?.name || "", myKey || "", champ ? "cheer" : "idle")}</div>
     ${TEAMS[myKey] ? `<div class="card pxbox"><p class="msg">${champ ? "우리 과 종합 우승! 🎉" : "모두 수고하셨어요!"}</p></div>` : ""}`);
   setTimeout(() => (champ ? sfx.fanfare() : sfx.goal()), 1700);
+}
+
+// 개인전 결과 (가위바위보 서바이벌)
+function soloResultView(R) {
+  const champs = R.champs || [];
+  const mine = R.ranking.find((r) => r.pid === pid);
+  const won = mine?.rank === 1;
+  const names = champs.length > 3 ? `${champs.slice(0, 3).map((c) => c.name).join(", ")} 외 ${champs.length - 3}명` : champs.map((c) => c.name).join(", ");
+  shell(`<p class="big pxtext" style="font-size:40px">🏁 경기 종료</p>
+    <div class="card pxbox"><p class="muted" style="margin:0">가위바위보 서바이벌 · 개인전</p>
+      <p class="msg" style="font-size:24px;margin:8px 0">👑 ${champs.length > 1 ? "공동 우승" : "우승"} ${esc(names || "-")}</p></div>
+    <div class="hero">${personHtml(pid, me()?.name || "", me()?.team || "", won ? "cheer" : "idle")}</div>
+    <div class="card pxbox"><p class="msg">${!mine ? "수고하셨어요!" : won ? "축하해요! 최후의 생존자예요 🎉" : `${mine.out}라운드 탈락 · ${mine.rank}위`}</p></div>`);
+  setTimeout(() => (won ? sfx.fanfare() : sfx.goal()), 300);
 }

@@ -53,7 +53,8 @@ export const GAMES = {
   oddeven: { name: "홀짝 맞히기",    icon: "⚪", rounds: 5, sec: 10 },
   cup:     { name: "컵 아래 숨기기", icon: "🥤", rounds: 5, sec: 10 },
   nunchi:  { name: "눈치 게임",      icon: "👀", rounds: NUNCHI_QS.length, sec: 15 },
-  sec10:   { name: "10초 맞히기",    icon: "⏱️", rounds: SEC10.rounds }
+  sec10:   { name: "10초 맞히기",    icon: "⏱️", rounds: SEC10.rounds },
+  rpss:    { name: "가위바위보 서바이벌", icon: "🤖", rounds: 0, sec: 8, solo: true }   // 개인전 (역할 없음, 끝날 때까지)
 };
 export const CHOICE_GAMES = ["rps", "oddeven", "cup", "nunchi"];
 export const gameTitle = (game, mode) => (game === "rps" ? `${ROLES[mode]?.name || ""}을 이겨라` : GAMES[game]?.name || "");
@@ -375,3 +376,29 @@ export function titleHtml() {
     <h1 class="main title-wave">${TROPHY}<span class="word">${chars}</span>${TROPHY}</h1>
     ${sparks}</div>`;
 }
+
+// ---------- 가위바위보 서바이벌 (개인전) ----------
+// 로봇(컴퓨터)을 이긴 사람만 살아남음. 최후의 1명(또는 진행자가 끝낸 시점의 생존자)이 우승.
+export function computeSurvival(players, game) {
+  const elim = game?.elim || {}, alive = game?.alive || {};
+  const rows = Object.entries(players || {}).filter(([pid]) => alive[pid] || elim[pid] != null)
+    .map(([pid, p]) => ({ pid, name: p.name, team: p.team, out: alive[pid] ? null : elim[pid] }));
+  const score = (r) => (r.out == null ? 1e9 : r.out);
+  rows.sort((a, b) => score(b) - score(a));
+  rows.forEach((r, i) => (r.rank = i > 0 && score(r) === score(rows[i - 1]) ? rows[i - 1].rank : i + 1));
+  return { kind: "solo", game: "rpss", title: GAMES.rpss.name, champs: rows.filter((r) => r.rank === 1), ranking: rows, rounds: Object.keys(game?.rounds || {}).length };
+}
+export const ROBOT = pixelSvg([
+  "....A....",
+  "....A....",
+  ".GGGGGGG.",
+  "GGGGGGGGG",
+  "GGEGGGEGG",
+  "GGGGGGGGG",
+  "GGMMMMMGG",
+  ".GGGGGGG.",
+  "..LLLLL..",
+  ".LLLLLLL.",
+  "LLLRLRLLL",
+  ".LLLLLLL."
+], { A: "#E2574C", G: "#A9B4C8", E: "#5AF0FF", M: "#1D2433", L: "#7C879C", R: "#FFC83D" }, { cls: "robot" });

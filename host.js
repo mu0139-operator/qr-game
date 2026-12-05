@@ -3,7 +3,7 @@ import {
   db, ROOM, MOCK, TEAMS, TEAM_KEYS, ROLES, ROLE_KEYS, RACE_M, TITLE_SUB, TITLE_MAIN,
   GAMES, CHOICE_GAMES, NUNCHI_QS, NUNCHI_PTS, SEC10, gameTitle, answerersOf, optionsOf, scoreChoice, sec10RoundPts,
   HANDS, beats, infoOf, personHtml, cupHtml, fmt, esc, computeResults, computeGameResults,
-  historyKey, historyEntry, computeOverall, RANK_PTS, titleHtml
+  historyKey, historyEntry, computeOverall, RANK_PTS, titleHtml, computeSurvival, ROBOT, HAND_KEYS
 } from "./common.js";
 import { ROOM_CODE } from "./firebase-config.js";
 import { sfx, isMuted, setMuted } from "./sound.js";
@@ -128,6 +128,7 @@ function lobbyView(fresh) {
     { label: "🥤 컵 아래 숨기기", disabled: off, on: () => startGame("cup") },
     { label: "👀 눈치 게임", disabled: off, on: () => startGame("nunchi") },
     { label: "⏱️ 10초 맞히기", disabled: off, on: () => startGame("sec10") },
+    { label: "🤖 가위바위보 서바이벌 (개인전)", cls: "gold", disabled: off, on: () => startGame("rpss") },
     { label: `🏆 종합 결과 발표 (${Object.keys(S.history || {}).length}게임)`, cls: "red", disabled: !Object.keys(S.history || {}).length, on: () => db.update("", { state: { phase: "overall", id: String(Date.now()) } }) }
   ]);
   // 종합 점수 현황 (로비 상단)
@@ -257,7 +258,9 @@ async function startGame(game, mode = null) {
   const st = game === "sec10"
     ? { phase: "game", game, id, round: 1, step: "setup" }
     : { phase: "game", game, mode, id, round: 1, step: "pick", endAt: db.now() + GAMES[game].sec * 1000 };
-  await db.update("", { game: { id, game, mode }, results: null, state: st });
+  const g = { id, game, mode };
+  if (game === "rpss") g.alive = Object.fromEntries(plist().map((p) => [p.pid, true]));   // 입장한 모두가 개인으로 참가
+  await db.update("", { game: g, results: null, state: st });
 }
 const R_ = (n = S.state.round) => S.game?.rounds?.[`r${n}`] || {};
 const roleName = (r) => ROLES[r]?.name || "";
@@ -283,12 +286,13 @@ function roundControls(revealed) {
 const header = (extra = "") => {
   const st = S.state;
   return `<div class="race-top"><h1>${GAMES[st.game].icon} ${esc(gameTitle(st.game, st.mode))}</h1><span class="sp"></span>
-    <span class="done">ROUND ${st.round} / ${GAMES[st.game].rounds}${extra}</span><span class="clock" id="clk"></span></div>`;
+    <span class="done">ROUND ${st.round}${GAMES[st.game].solo ? "" : ` / ${GAMES[st.game].rounds}`}${extra}</span><span class="clock" id="clk"></span></div>`;
 };
 
 function gameView() {
   const st = S.state;
   if (st.game === "sec10") return st.step === "setup" ? secSetupView() : st.step === "run" ? secRunView() : secRevealView();
+  if (st.game === "rpss") return st.step === "reveal" ? survRevealView() : survPickView();
   return st.step === "reveal" ? choiceRevealView() : choicePickView();
 }
 
@@ -520,13 +524,131 @@ setInterval(() => {
   if (S.state.phase !== "game") return;
   view?.tick?.();
   const st = S.state;
-  if (st.game !== "sec10" && st.step === "pick" && db.now() > st.endAt + 600) revealRound();
+  if (st.game === "rpss" && st.step === "pick" && db.now() > st.endAt + 600) revealSurvival();
+  else if (st.game !== "sec10" && st.game !== "rpss" && st.step === "pick" && db.now() > st.endAt + 600) revealRound();
 }, 200);
+
+// ---------- 가위바위보 서바이벌 (개인전) ----------
+const aliveList = () => plist().filter((p) => S.game?.alive?.[p.pid]);
+const crowdHtml = (list, mode, size) => `<div class="surv-crowd" style="--pw:${size}px;--tf:${Math.max(10, Math.round(size * .2))}px">${list.map((p) => personHtml(p.pid, p.name, p.team, mode)).join("")}</div>`;
+const survSize = (n) => (n <= 8 ? 84 : n <= 20 ? 64 : n <= 40 ? 50 : 42);
+
+function survPickView() {
+  const st = S.state, n = st.round, alive = aliveList();
+  app.innerHTML = `<div class="rps">${header()}
+    <div class="surv">
+      <div class="surv-robot"><div class="robot-wrap">${ROBOT}<div class="robot-hand pxbox">?</div></div>
+        <p class="pxtext rps-big" style="font-size:clamp(28px,3vw,52px)">로봇을 이겨야 살아남아요!</p>
+        <p class="pxbox rps-pts">지거나 비기면 <b>탈락</b> · 생존 <b>${alive.length}명</b></p>
+        <p class="pxbox rps-cnt" id="cnt"></p></div>
+      ${crowdHtml(alive, "idle", survSize(alive.length))}
+    </div></div>`;
+  setControls([
+    { label: "로비로 (중단)", cls: "ghost", on: () => db.update("", { state: { phase: "lobby" } }) },
+    { label: "지금 마감하고 공개", cls: "red", on: () => revealSurvival() }
+  ]);
+  sfx.start();
+  let lastSec = null;
+  const update = () => {
+    const pk = R_().picks || {}, al = aliveList();
+    $("#cnt").textContent = `낸 사람 ${al.filter((p) => pk[p.pid]).length} / ${al.length}명`;
+  };
+  update();
+  return { update, tick() {
+    const sec = Math.max(0, Math.ceil((st.endAt - db.now()) / 1000));
+    $("#clk").textContent = sec;
+    if (sec !== lastSec) { if (sec > 0 && sec <= 3) sfx.tick(); lastSec = sec; }
+  } };
+}
+
+async function revealSurvival() {
+  const st = S.state;
+  if (st.phase !== "game" || st.game !== "rpss" || st.step !== "pick") return;
+  const k = `${st.id}:${st.round}`;
+  if (revealing === k) return;
+  revealing = k;
+  const cpu = HAND_KEYS[Math.floor(Math.random() * 3)];
+  const pk = R_().picks || {};
+  const alive = aliveList().map((p) => p.pid);
+  const survivors = alive.filter((pid) => beats(pk[pid], cpu));
+  const up = { [`game/rounds/r${st.round}/cpu`]: cpu, [`game/rounds/r${st.round}/before`]: alive.length, state: { ...st, step: "reveal" } };
+  if (!survivors.length) up[`game/rounds/r${st.round}/void`] = true;   // 모두 탈락 → 무효, 다시
+  else {
+    up["game/alive"] = Object.fromEntries(survivors.map((pid) => [pid, true]));
+    alive.filter((pid) => !survivors.includes(pid)).forEach((pid) => (up[`game/elim/${pid}`] = st.round));
+  }
+  await db.update("", up);
+}
+
+function survRevealView() {
+  const st = S.state, n = st.round, rd = R_(), cpu = rd.cpu;
+  const pk = rd.picks || {};
+  const before = plist().filter((p) => S.game?.alive?.[p.pid] || S.game?.elim?.[p.pid] === n);
+  const alive = aliveList();
+  const col = (h) => {
+    const who = before.filter((p) => pk[p.pid] === h);
+    const res = rd.void ? "draw" : beats(h, cpu) ? "win" : beats(cpu, h) ? "lose" : "draw";
+    const label = rd.void ? "다시!" : res === "win" ? "생존" : res === "lose" ? "탈락" : "비김 → 탈락";
+    return `<div class="rps-col ${res === "win" ? "win" : "lose"}"><div class="opt-icon">${HANDS[h].icon}</div><div class="opt-label">${HANDS[h].name}</div>
+      <div class="hc">${who.length}명</div><div class="hr">${label}</div></div>`;
+  };
+  const none = before.filter((p) => !pk[p.pid]).length;
+  const over = !rd.void && alive.length <= 1;
+  app.innerHTML = `<div class="rps">${header(" 결과")}
+    <div class="rps-reveal pending" id="rv">
+      <div class="ans-row"><div class="rps-ans pxbox"><div class="robot-wrap sm">${ROBOT}</div>
+        <div><div class="muted">로봇의 선택</div><div class="opt-icon l">${HANDS[cpu]?.icon || "?"}</div><div class="opt-label">${HANDS[cpu]?.name || ""}</div></div></div>
+        <div class="rps-ans pxbox surv-left"><div><div class="muted">${rd.void ? "모두 탈락이라 무효!" : over ? "최후의 생존자" : "남은 생존자"}</div><div class="opt-text l">${rd.void ? "다시 해요" : `${alive.length}명`}</div></div></div></div>
+      <div class="rps-cols" style="grid-template-columns:repeat(3,1fr);flex:none">${HAND_KEYS.map(col).join("")}</div>
+      ${none ? `<p class="muted pxbox" style="padding:4px 10px;margin:0">안 낸 사람 ${none}명 탈락</p>` : ""}
+      ${rd.void ? "" : crowdHtml(alive, "cheer", survSize(alive.length))}
+    </div></div>`;
+  sfx.drumroll(1.1);
+  setTimeout(() => { $("#rv")?.classList.remove("pending"); sfx.reveal(); }, 1150);
+  const next = () => db.update("", { state: { ...st, round: n + 1, step: "pick", endAt: db.now() + GAMES.rpss.sec * 1000 } });
+  setControls([
+    { label: "로비로 (중단)", cls: "ghost", on: () => db.update("", { state: { phase: "lobby" } }) },
+    over ? { label: "🏆 우승자 발표", cls: "gold", on: finishSurvival }
+      : { label: `다음 라운드 (ROUND ${n + 1})`, cls: "gold", on: next },
+    !over && alive.length > 1 && !rd.void ? { label: `여기서 끝내기 (${alive.length}명 공동 우승)`, cls: "ghost", on: finishSurvival } : null
+  ]);
+  return { update() { if (R_().cpu !== cpu) { viewKey = ""; render(); } } };
+}
+
+async function finishSurvival() {
+  const results = computeSurvival(S.players, S.game);
+  await db.update("", { results, state: { phase: "result", id: S.state.id } });
+}
+
+// 개인전 결과: 우승자 + 개인 순위 (과 종합 점수에는 넣지 않음)
+function soloResultView(R) {
+  const champs = R.champs || [];
+  const names = champs.length > 4 ? `${champs.slice(0, 4).map((c) => c.name).join(", ")} 외 ${champs.length - 4}명` : champs.map((c) => c.name).join(", ");
+  const others = R.ranking.filter((r) => r.rank !== 1);
+  const groups = [];
+  others.forEach((r) => { const g = groups.find((x) => x.rank === r.rank); g ? g.list.push(r) : groups.push({ rank: r.rank, out: r.out, list: [r] }); });
+  app.innerHTML = `<div class="result">
+    <span class="kicker">🤖 가위바위보 서바이벌 결과 · 개인전</span>
+    <div class="headline pxtext">${champs.length > 1 ? "공동 우승" : "우승"} ${esc(names || "-")}</div>
+    <div class="awards" style="grid-template-columns:1fr">
+      <div class="award first"><span class="lbl">👑 최후의 생존자${champs.length > 1 ? ` ${champs.length}명` : ""}</span>
+        <div class="people">${champs.slice(0, 12).map((c) => personHtml(c.pid, c.name, c.team, "cheer")).join("")}</div>
+        <div class="sb">${R.rounds}라운드 생존 · 참가 ${R.ranking.length}명</div></div></div>
+    <div class="tables" style="grid-template-columns:1fr"><div class="tbl"><h3>탈락 순서 (늦게 탈락할수록 높은 순위)</h3>
+      ${groups.slice(0, 6).map((g) => `<div class="r" style="grid-template-columns:3.4em 7em 1fr"><span>${g.rank}위</span><span class="muted">${g.out}라운드 탈락</span><span>${esc(g.list.map((x) => x.name).join(", "))}</span></div>`).join("")}</div></div>
+  </div>`;
+  celebrate();
+  setControls([
+    { label: "로비로", cls: "ghost", on: () => db.update("", { state: { phase: "lobby" } }) },
+    { label: "🔁 다시 하기", on: () => startGame("rpss") }
+  ]);
+}
 
 // ---------- 결과 ----------
 function resultView() {
   const R = S.results;
-  if (!R?.ranking) { app.innerHTML = ""; viewKey = ""; return; }
+  if (!R?.ranking) { app.innerHTML = ""; viewKey = ""; return; }   // 결과 데이터가 다 도착할 때까지 기다림
+  if (R.kind === "solo") return soloResultView(R);
   if (R.kind !== "race") return teamResultView(R);   // 100M 달리기 외 게임은 단체전 결과만
   const w = R.winners || [], top = R.teams?.[0];
   const topTeams = (R.teams || []).filter((t) => t.rank === 1);
