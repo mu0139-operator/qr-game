@@ -176,7 +176,7 @@ export function sceneSvg() {
 }
 
 // ---------- 결과 계산 ----------
-// 개인 순위: 결승 통과 시간 순. 부서 순위: 통과 시간 합계가 작은 순.
+// 개인 순위: 결승 통과 시간 순. 부서 순위: 통과 시간 평균이 작은 순.
 // 결승을 못 들어온 사람은 경기 종료 시각을 통과 시간으로 칩니다.
 export function computeResults(roster, players, finish, endMs) {
   const rows = roster.map((pid) => ({
@@ -190,9 +190,9 @@ export function computeResults(roster, players, finish, endMs) {
     const ms = rows.filter((r) => r.team === key);
     return {
       key, name: TEAMS[key].name, count: ms.length, finished: ms.filter((r) => r.t != null).length,
-      sum: ms.reduce((a, r) => a + (r.t ?? endMs), 0)
+      avg: ms.length ? Math.round(ms.reduce((a, r) => a + (r.t ?? endMs), 0) / ms.length) : 0
     };
-  }).filter((t) => t.count > 0).sort((a, b) => a.sum - b.sum);
-  teams.forEach((t, i) => (t.rank = i > 0 && t.sum === teams[i - 1].sum ? teams[i - 1].rank : i + 1));
+  }).filter((t) => t.count > 0).sort((a, b) => a.avg - b.avg);
+  teams.forEach((t, i) => (t.rank = i > 0 && t.avg === teams[i - 1].avg ? teams[i - 1].rank : i + 1));
   return { winners: ranking.filter((r) => r.rank === 1), ranking: [...ranking, ...dnf], teams, endMs };
 }

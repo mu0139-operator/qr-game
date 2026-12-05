@@ -164,5 +164,5 @@ function resultView() {
       <p class="msg" style="font-size:26px;margin:8px 0">🏆 우승과 ${esc(tops)}</p></div>
     <div class="hero">${personHtml(pid, me()?.name || "", me()?.team || "", iWon ? "cheer" : "idle")}</div>
     <div class="card">${mine ? `<p class="msg">내 기록 ${mine.t != null ? `${fmt(mine.t)} · ${mine.rank}등` : "미완주"}</p>` : `<p class="msg">이번 경기는 관전했어요</p>`}
-      ${myTeam ? `<p class="muted">${esc(myTeam.name)} ${myTeam.rank}위 · 합계 ${fmt(myTeam.sum)}</p>` : ""}</div>`);
+      ${myTeam ? `<p class="muted">${esc(myTeam.name)} ${myTeam.rank}위 · 평균 ${fmt(myTeam.avg)}</p>` : ""}</div>`);
 }

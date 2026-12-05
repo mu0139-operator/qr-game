@@ -36,6 +36,7 @@ function setControls(btns) {
 function render(force = false) {
   const ph = S.state.phase;
   const key = ph === "race" ? `race:${S.state.id}:${S.race.id}:${(S.race.roster || []).length}` : ph;
+  if (ph !== "result") stopFireworks();
   if (ph === "lobby") return lobbyView(key !== viewKey);
   if (!force && key === viewKey) return;
   viewKey = key;
@@ -213,16 +214,83 @@ function resultView() {
       <div class="award"><span class="lbl">🏆 우승과</span>
         <div class="people">${members.map((x) => personHtml(x.pid, x.name, x.team, "cheer")).join("")}</div>
         <div class="nm">${esc(teamNames)}</div>
-        <div class="sb">통과 시간 합계 ${fmt(top?.sum)} · ${top?.count || 0}명</div></div>
+        <div class="sb">통과 시간 평균 ${fmt(top?.avg)} · ${top?.count || 0}명</div></div>
     </div>
     <div class="tables">
-      <div class="tbl"><h3>부서 순위 (통과 시간 합계, 짧을수록 1위)</h3>
-        ${(R.teams || []).map((t) => `<div class="r"><span>${t.rank}위</span><span>${esc(t.name)} <span class="muted">(${t.count}명)</span></span><b>${fmt(t.sum)}</b></div>`).join("")}</div>
+      <div class="tbl"><h3>부서 순위 (통과 시간 평균, 짧을수록 1위)</h3>
+        ${(R.teams || []).map((t) => `<div class="r"><span>${t.rank}위</span><span>${esc(t.name)} <span class="muted">(${t.count}명)</span></span><b>${fmt(t.avg)}</b></div>`).join("")}</div>
       <div class="tbl"><h3>개인 기록 TOP 10</h3>
         ${R.ranking.slice(0, 10).map((r) => `<div class="r"><span>${r.rank ? r.rank + "등" : "-"}</span><span>${esc(r.name)} <span class="muted">${esc(TEAMS[r.team]?.name || "")}</span></span><b>${r.t != null ? fmt(r.t) : "미완주"}</b></div>`).join("")}</div>
     </div></div>`;
+  startFireworks();
   setControls([
     { label: "로비로", cls: "ghost", on: () => db.update("", { state: { phase: "lobby" } }) },
     { label: "🔁 다시 달리기", on: startRace }
   ]);
+}
+
+// ---------- 폭죽 (결과 화면 양옆에서 발사) ----------
+const fx = document.getElementById("fx"), ctx = fx.getContext("2d");
+const FX_COLORS = ["#FFD84A", "#FF6B5B", "#4FD1A5", "#5AA9FF", "#C084FC", "#FFFFFF", "#FF9F43"];
+let fxRun = null;
+
+function startFireworks(ms = 9000) {
+  stopFireworks();
+  const dpr = window.devicePixelRatio || 1;
+  const W = fx.width = innerWidth * dpr, H = fx.height = innerHeight * dpr;
+  const rockets = [], sparks = [];
+  const until = performance.now() + ms;
+  let nextL = 0, nextR = 300, last = performance.now();
+  const launch = (side) => {
+    const x0 = side === "L" ? W * 0.03 : W * 0.97;
+    const tx = side === "L" ? W * (0.05 + Math.random() * 0.17) : W * (0.78 + Math.random() * 0.17);
+    const ty = H * (0.12 + Math.random() * 0.3);
+    const t = 0.9 + Math.random() * 0.3;   // 올라가는 데 걸리는 초
+    rockets.push({ x: x0, y: H, vx: (tx - x0) / t, vy: -(H - ty) / t - 0.5 * 900 * dpr * t, g: 900 * dpr, life: t, color: FX_COLORS[Math.floor(Math.random() * FX_COLORS.length)] });
+  };
+  const burst = (r) => {
+    const n = 70 + Math.floor(Math.random() * 40), sp = (260 + Math.random() * 200) * dpr;
+    const c2 = FX_COLORS[Math.floor(Math.random() * FX_COLORS.length)];
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2, v = sp * (0.55 + Math.random() * 0.45);
+      sparks.push({ x: r.x, y: r.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 1.2 + Math.random() * 0.6, max: 1.8, color: i % 3 ? r.color : c2 });
+    }
+  };
+  const frame = (now) => {
+    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    if (now < until) {
+      if (now >= nextL) { launch("L"); nextL = now + 500 + Math.random() * 500; }
+      if (now >= nextR) { launch("R"); nextR = now + 500 + Math.random() * 500; }
+    }
+    ctx.globalCompositeOperation = "destination-out";
+    ctx.fillStyle = "rgba(0,0,0,.28)";
+    ctx.fillRect(0, 0, W, H);
+    ctx.globalCompositeOperation = "lighter";
+    for (let i = rockets.length - 1; i >= 0; i--) {
+      const r = rockets[i];
+      r.vy += r.g * dt; r.x += r.vx * dt; r.y += r.vy * dt; r.life -= dt;
+      ctx.fillStyle = r.color;
+      ctx.beginPath(); ctx.arc(r.x, r.y, 3 * dpr, 0, 7); ctx.fill();
+      if (r.life <= 0) { burst(r); rockets.splice(i, 1); }
+    }
+    for (let i = sparks.length - 1; i >= 0; i--) {
+      const p = sparks[i];
+      p.vx *= 0.985; p.vy = p.vy * 0.985 + 260 * dpr * dt;
+      p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt;
+      if (p.life <= 0) { sparks.splice(i, 1); continue; }
+      ctx.globalAlpha = Math.min(1, p.life / 0.6);
+      ctx.fillStyle = p.color;
+      ctx.beginPath(); ctx.arc(p.x, p.y, 2.6 * dpr, 0, 7); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    if (now < until || rockets.length || sparks.length) fxRun = requestAnimationFrame(frame);
+    else { ctx.clearRect(0, 0, W, H); fxRun = null; }
+  };
+  fxRun = requestAnimationFrame(frame);
+}
+
+function stopFireworks() {
+  if (fxRun) cancelAnimationFrame(fxRun);
+  fxRun = null;
+  ctx.clearRect(0, 0, fx.width, fx.height);
 }
