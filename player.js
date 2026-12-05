@@ -1,43 +1,52 @@
 // 참가자 화면 (직원 휴대폰)
 import {
-  db, TEAMS, TEAM_KEYS, ROLES, ROLE_KEYS, RACE_M, TITLE_SUB, TITLE_MAIN, HANDS, HAND_KEYS, beats, RPS_ROUNDS, infoOf,
-  personHtml, fmt, esc, store
+  db, TEAMS, TEAM_KEYS, ROLES, ROLE_KEYS, RACE_M, TITLE_SUB, TITLE_MAIN,
+  GAMES, NUNCHI_QS, NUNCHI_PTS, SEC10, gameTitle, answerersOf, optionsOf, scoreChoice, sec10RoundPts,
+  beats, infoOf, personHtml, cupHtml, fmt, esc, store
 } from "./common.js";
+import { sfx } from "./sound.js";
 
 const app = document.getElementById("app");
 let pid = store("pid");
 if (!pid) { pid = "p" + Math.random().toString(36).slice(2, 10); store("pid", pid); }
 
-const S = { state: { phase: "lobby" }, players: {}, race: {}, rps: {}, results: null };
-let viewKey = "", editing = false;
+const S = { state: { phase: "lobby" }, players: {}, race: {}, game: {}, results: null };
+let viewKey = "", editing = false, tickFn = null, upd = null;
 
 db.listen("state", (v) => { S.state = v || { phase: "lobby" }; render(); });
 db.listen("players", (v) => { S.players = v || {}; render(); });
 db.listen("race", (v) => { S.race = v || {}; render(); });
-db.listen("rps", (v) => { S.rps = v || {}; render(); });
+db.listen("game", (v) => { S.game = v || {}; render(); });
 db.listen("results", (v) => { S.results = v; render(); });
+setInterval(() => tickFn?.(), 100);
 
 const me = () => S.players[pid];
+const roleName = (r) => ROLES[r]?.name || "";
 const shell = (inner, top = true) => {
   app.innerHTML = `${top && me() ? `<div class="top"><span>${ROLES[me().team] ? "👑 " : ""}${esc(me().name)} · ${esc(infoOf(me().team)?.name || "")}</span><span>${esc(TITLE_SUB)} 체육대회</span></div>` : ""}<div class="stage">${inner}</div>`;
 };
+const $ = (id) => document.getElementById(id);
+const R_ = (n = S.state.round) => S.game?.rounds?.[`r${n}`] || {};
 
 function render() {
-  const ph = S.state.phase;
-  const inRace = (S.race.roster || []).includes(pid) && S.race.id === S.state.id;
+  const st = S.state, ph = st.phase;
+  const inRace = (S.race.roster || []).includes(pid) && S.race.id === st.id;
   let key;
   if (!me() || editing) key = "join";
-  else if (ph === "race" && inRace) key = `race:${S.state.id}`;
+  else if (ph === "race" && inRace) key = `race:${st.id}`;
   else if (ph === "race") key = "watch";
-  else if (ph === "rps") key = `rps:${S.state.id}:${S.state.round}:${S.state.step}:${S.state.step === "reveal" ? S.rps?.rounds?.[`r${S.state.round}`]?.answer || "" : ""}`;
-  else if (ph === "result") key = `result:${S.state.id}:${S.results?.ranking ? 1 : 0}`;
+  else if (ph === "game" && S.game.id === st.id && GAMES[st.game]) key = `game:${st.id}:${st.round}:${st.step}:${st.step === "reveal" ? JSON.stringify(R_().ans || R_().target || {}) : ""}`;
+  else if (ph === "game") key = "wait";
+  else if (ph === "result") key = `result:${st.id}:${S.results?.ranking ? 1 : 0}`;
   else key = `lobby:${me().name}:${me().team}`;
-  if (key === viewKey) { if (key.startsWith("race:")) raceUpdate(); if (key.startsWith("rps:")) rpsUpdate?.(); return; }
+  if (key === viewKey) { upd?.(); return; }
   viewKey = key;
+  tickFn = null; upd = null;
   if (key === "join") joinView();
   else if (key.startsWith("race:")) raceView();
   else if (key === "watch") shell(`<div class="card pxbox"><p class="msg">경기가 진행 중이에요</p><p class="muted">이번 경기는 관전하고, 다음 경기부터 함께해요!</p></div>`);
-  else if (key.startsWith("rps:")) rpsView();
+  else if (key === "wait") shell(`<div class="card pxbox"><p class="msg">불러오는 중…</p></div>`);
+  else if (key.startsWith("game:")) gameView();
   else if (key.startsWith("result")) resultView();
   else lobbyView();
 }
@@ -58,22 +67,23 @@ function joinView() {
       <p class="err" id="err"></p>
       <button class="btn gold" id="go" style="width:100%;font-size:22px">입장하기</button>
     </div>`, false);
-  const nm = document.getElementById("nm"), pv = document.getElementById("pv");
+  const nm = $("nm"), pv = $("pv");
   const paint = () => {
     document.querySelectorAll(".team-btn").forEach((b) => b.classList.toggle("on", b.dataset.k === team));
     pv.innerHTML = personHtml(pid, nm.value.trim() || "이름", team || "", "idle");
   };
-  document.querySelectorAll(".team-btn").forEach((b) => (b.onclick = () => { team = b.dataset.k; paint(); }));
+  document.querySelectorAll(".team-btn").forEach((b) => (b.onclick = () => { team = b.dataset.k; sfx.click(); paint(); }));
   nm.oninput = paint;
   paint();
-  document.getElementById("go").onclick = async () => {
+  $("go").onclick = async () => {
     const name = nm.value.trim();
-    const err = document.getElementById("err");
+    const err = $("err");
     if (!name) return (err.textContent = "이름을 입력해 주세요");
     if (!team) return (err.textContent = "소속 과를 골라 주세요");
     const taken = ROLES[team] && Object.entries(S.players).some(([id, p]) => id !== pid && p.team === team);
     if (taken) return (err.textContent = `${ROLES[team].name}은 이미 입장해 계세요`);
     err.textContent = "";
+    sfx.join();
     await db.set(`players/${pid}`, { name, team, joinedAt: cur.joinedAt || db.now() });
     editing = false;
     viewKey = "";
@@ -87,9 +97,18 @@ function lobbyView() {
   shell(`<p class="big pxtext" style="font-size:44px">입장 완료!</p>
     <div class="hero">${personHtml(pid, m.name, m.team, "idle")}</div>
     <div class="card pxbox"><p class="msg">곧 경기가 시작돼요</p>
-      <p class="muted">큰 화면에 내 캐릭터가 보이는지 확인하세요.<br>화면을 켠 채로 기다려 주세요.</p>
+      <p class="muted">큰 화면에 내 캐릭터가 보이는지 확인하세요.<br>화면을 켠 채로 기다려 주세요.<br>🔊 소리를 켜 두면 더 재밌어요!</p>
       <button class="link" id="edit">이름·소속 바꾸기</button></div>`);
-  document.getElementById("edit").onclick = () => { editing = true; viewKey = ""; render(); };
+  $("edit").onclick = () => { editing = true; viewKey = ""; render(); };
+}
+
+// 3·2·1 카운트다운 숫자가 바뀔 때마다 삑 소리
+let lastCd = null;
+function cdSound(left) {
+  const v = left > 0 ? Math.ceil(left / 1000) : left > -800 ? "go" : "";
+  if (v === lastCd) return;
+  lastCd = v;
+  if (typeof v === "number") sfx.beep(); else if (v === "go") sfx.go();
 }
 
 // ---------- 100M 달리기 ----------
@@ -110,108 +129,218 @@ function raceView() {
     <div id="finw" style="display:none;flex-direction:column;align-items:center;gap:12px">
       <p class="big pxtext">골인!</p><div class="hero">${personHtml(pid, m.name, m.team, "cheer")}</div>
       <div class="card pxbox"><p class="msg" id="ft"></p><p class="muted" id="fr"></p></div></div>`);
-  document.getElementById("pad").addEventListener("pointerdown", (e) => { e.preventDefault(); tap(); });
+  $("pad").addEventListener("pointerdown", (e) => { e.preventDefault(); tap(); });
   clearInterval(flushTimer);
   flushTimer = setInterval(() => {
     if (S.state.phase !== "race") return;
-    raceUpdate();
     if (!finished && taps !== sent) { sent = taps; db.set(`race/pos/${pid}`, taps); }
   }, 100);
+  tickFn = raceUpdate;
+  upd = raceUpdate;
   raceUpdate();
 }
 
 function tap() {
   if (finished || S.state.phase !== "race" || db.now() < S.state.startAt) return;
   taps = Math.min(RACE_M, taps + 1);
+  sfx.tap();
   if (taps >= RACE_M) {
     finished = true;
     const t = Math.max(0, db.now() - S.state.startAt);
     sent = taps;
+    sfx.goal();
     db.update("race", { [`pos/${pid}`]: RACE_M, [`finish/${pid}`]: t });
   }
   raceUpdate();
 }
 
 function raceUpdate() {
-  const cdw = document.getElementById("cdw"), runw = document.getElementById("runw"), finw = document.getElementById("finw");
+  const cdw = $("cdw"), runw = $("runw"), finw = $("finw");
   if (!cdw) return;
   const left = S.state.startAt - db.now();
+  cdSound(left);
   const show = (el) => [cdw, runw, finw].forEach((x) => (x.style.display = x === el ? "flex" : "none"));
   if (finished) {
     show(finw);
     const fin = S.race.finish || {};
     const mine = fin[pid];
-    document.getElementById("ft").textContent = mine != null ? `기록 ${fmt(mine)}` : "기록 저장 중…";
+    $("ft").textContent = mine != null ? `기록 ${fmt(mine)}` : "기록 저장 중…";
     if (mine != null) {
       const rank = Object.values(fin).filter((t) => t < mine).length + 1;
-      const n = (S.race.roster || []).length;
-      document.getElementById("fr").textContent = `지금까지 ${rank}등 · 결승 통과 ${Object.keys(fin).length}/${n}명`;
+      $("fr").textContent = `지금까지 ${rank}등 · 결승 통과 ${Object.keys(fin).length}/${(S.race.roster || []).length}명`;
     }
   } else if (left > 0) {
     show(cdw);
-    document.getElementById("cdn").textContent = Math.ceil(left / 1000);
+    $("cdn").textContent = Math.ceil(left / 1000);
   } else {
     show(runw);
-    document.getElementById("mt").textContent = `${taps}m`;
-    document.getElementById("me").style.left = `${4 + (taps / RACE_M) * 86}%`;
+    $("mt").textContent = `${taps}m`;
+    $("me").style.left = `${4 + (taps / RACE_M) * 86}%`;
   }
 }
 
-// ---------- 가위바위보 ----------
-let rpsUpdate = null;
-function rpsView() {
-  const st = S.state, n = st.round, role = ROLES[st.mode], my = me();
-  clearInterval(rpsTimer);
-  if (!my || !role) return;
-  const rd = () => S.rps?.rounds?.[`r${n}`] || {};
-  const isAnswerer = my.team === st.mode;
-  const isStaff = !!TEAMS[my.team];
-  rpsUpdate = null;
-  if (st.step === "pick") {
-    if (!isAnswerer && !isStaff) {
-      return shell(`<p class="msg pxtext">✊ ${esc(role.name)}을 이겨라</p><div class="card pxbox"><p class="msg">ROUND ${n} 진행 중</p><p class="muted">이 게임은 관전해 주세요</p></div>`);
-    }
-    const path = isAnswerer ? `rps/rounds/r${n}/answer` : `rps/rounds/r${n}/picks/${pid}`;
-    const mine = () => (isAnswerer ? rd().answer : rd().picks?.[pid]);
-    shell(`<p class="msg pxtext">✊ ${esc(role.name)}을 이겨라 · ROUND ${n}/${RPS_ROUNDS}</p>
-      <p class="big pxtext" id="tm" style="font-size:72px"></p>
-      <div class="card pxbox"><p class="msg">${isAnswerer ? `${esc(role.name)}, 낼 손을 골라 주세요` : `${esc(role.name)}을 이기면 <b style="color:var(--red)">${n}점</b>!`}</p>
-        <p class="muted" id="hint">${isAnswerer ? "직원들에게는 비밀이에요" : "시간 안에 바꿀 수 있어요"}</p></div>
-      <div class="hands">${HAND_KEYS.map((h) => `<button class="hand-btn" data-h="${h}"><span>${HANDS[h].icon}</span>${HANDS[h].name}</button>`).join("")}</div>`);
-    const paint = () => {
-      const tm = document.getElementById("tm");
-      if (!tm) return;
-      document.querySelectorAll(".hand-btn").forEach((b) => b.classList.toggle("on", b.dataset.h === mine()));
-      const t = Math.max(0, Math.ceil((st.endAt - db.now()) / 1000));
-      tm.textContent = t;
-      if (HANDS[mine()]) document.getElementById("hint").textContent = `${HANDS[mine()].name}을(를) 냈어요 · 바꾸려면 다시 누르세요`;
-    };
-    document.querySelectorAll(".hand-btn").forEach((b) => (b.onclick = () => {
-      if (db.now() > st.endAt) return;
-      db.set(path, b.dataset.h);
-    }));
-    rpsUpdate = paint;
-    clearInterval(rpsTimer);
-    rpsTimer = setInterval(() => { if (viewKey.startsWith("rps:")) paint(); else clearInterval(rpsTimer); }, 250);
-    paint();
-  } else {
-    const ans = rd().answer, pick = rd().picks?.[pid];
-    const total = (() => { let t = 0; for (let k = 1; k <= n; k++) { const r = S.rps?.rounds?.[`r${k}`]; if (r?.answer && beats(r.picks?.[pid], r.answer)) t += k; } return t; })();
-    let msg, cls = "idle";
-    if (isAnswerer) msg = `${HANDS[ans]?.icon || ""} ${HANDS[ans]?.name || ""}을(를) 내셨어요`;
-    else if (!isStaff) msg = `${esc(role.name)}: ${HANDS[ans]?.icon || "?"} ${HANDS[ans]?.name || ""}`;
-    else if (!pick) msg = "이번 라운드는 안 냈어요";
-    else if (beats(pick, ans)) { msg = `이겼어요! +${n}점`; cls = "cheer"; }
-    else if (beats(ans, pick)) msg = "졌어요…";
-    else msg = "비겼어요";
-    shell(`<p class="msg pxtext">ROUND ${n} 결과</p>
-      <div class="vs pxbox"><div><div class="muted">${esc(role.name)}</div><div class="hand-big">${HANDS[ans]?.icon || "?"}</div></div>
-        ${isStaff ? `<div class="vs-x">VS</div><div><div class="muted">나</div><div class="hand-big">${HANDS[pick]?.icon || "—"}</div></div>` : ""}</div>
-      <div class="hero">${personHtml(pid, my.name, my.team, cls)}</div>
-      <div class="card pxbox"><p class="msg">${msg}</p>${isStaff ? `<p class="muted">지금까지 ${total}점 · 다음 라운드를 기다려 주세요</p>` : ""}</div>`);
-  }
+// ---------- 라운드형 게임 공통 ----------
+function gameView() {
+  const st = S.state;
+  if (st.game === "sec10") return st.step === "setup" ? secSetupView() : st.step === "run" ? secRunView() : secRevealView();
+  return st.step === "reveal" ? choiceRevealView() : choicePickView();
 }
-let rpsTimer = null;
+
+function choicePickView() {
+  const st = S.state, n = st.round, game = st.game, my = me();
+  const roles = answerersOf(game, st.mode, n);
+  const myRole = roles.includes(my.team) ? my.team : null;
+  const isStaff = !!TEAMS[my.team];
+  const title = `${GAMES[game].icon} ${gameTitle(game, st.mode)} · ROUND ${n}/${GAMES[game].rounds}`;
+  if (!myRole && !isStaff) {
+    return shell(`<p class="msg pxtext">${esc(title)}</p><div class="card pxbox"><p class="msg">이번 라운드는 관전해 주세요</p>
+      <p class="muted">${roles.map(roleName).join("·")}이 답을 내는 라운드예요</p></div>`);
+  }
+  const who = roles.map(roleName).join("·");
+  let ask;
+  if (myRole) {
+    ask = game === "rps" ? `${roleName(myRole)}, 낼 손을 골라 주세요`
+      : game === "oddeven" ? `${roleName(myRole)}, 홀·짝을 정해 주세요`
+      : game === "cup" ? `${roleName(myRole)}, 공을 숨길 컵을 골라 주세요`
+      : `${roleName(myRole)}의 답을 골라 주세요`;
+  } else {
+    ask = game === "rps" ? `${who}을 이기면 <b class="red">${n}점</b>!`
+      : game === "oddeven" ? `${who}의 홀·짝을 맞히면 <b class="red">${n}점</b>!`
+      : game === "cup" ? `${who}이 숨긴 공을 찾으면 <b class="red">${n}점</b>!`
+      : `청장님과 같으면 <b class="red">${NUNCHI_PTS.boss}점</b> · 국장님과 같으면 <b class="red">${NUNCHI_PTS.guk}점</b>`;
+  }
+  const path = myRole ? `game/rounds/r${n}/ans/${myRole}` : `game/rounds/r${n}/picks/${pid}`;
+  const mine = () => (myRole ? R_().ans?.[myRole] : R_().picks?.[pid]);
+  const opts = optionsOf(game, n);
+  shell(`<p class="msg pxtext">${esc(title)}</p>
+    <p class="big pxtext" id="tm" style="font-size:64px"></p>
+    ${game === "nunchi" ? `<div class="card pxbox"><p class="msg" style="font-size:22px">${esc(NUNCHI_QS[n - 1]?.q || "")}</p></div>` : ""}
+    <div class="card pxbox"><p class="msg">${ask}</p><p class="muted" id="hint">${myRole ? "직원들에게는 비밀이에요" : "시간 안에는 바꿀 수 있어요"}</p></div>
+    <div class="hands n${opts.length}" id="opts"></div>`);
+  const paint = () => {
+    if (!$("opts")) return;
+    const cur = mine();
+    $("opts").innerHTML = opts.map((o) => {
+      const inner = game === "cup" ? cupHtml(o.label, { lifted: !!myRole && cur === o.key, ball: !!myRole && cur === o.key })
+        : game === "nunchi" ? `<b class="opt-t">${esc(o.label)}</b>`
+        : `<span>${o.icon}</span>${esc(o.label)}`;
+      return `<button class="hand-btn ${game} ${cur === o.key ? "on" : ""}" data-k="${o.key}">${inner}</button>`;
+    }).join("");
+    document.querySelectorAll("#opts .hand-btn").forEach((b) => {
+      b.onclick = () => { if (db.now() > st.endAt) return; sfx.pick(); db.set(path, b.dataset.k); };
+    });
+    const o = opts.find((x) => x.key === cur);
+    if (o) $("hint").textContent = `'${o.label}' 골랐어요 · 바꾸려면 다시 누르세요`;
+  };
+  let lastSec = null;
+  tickFn = () => {
+    const tm = $("tm"); if (!tm) return;
+    const sec = Math.max(0, Math.ceil((st.endAt - db.now()) / 1000));
+    if (sec !== lastSec) { lastSec = sec; tm.textContent = sec; if (sec > 0 && sec <= 3) sfx.tick(); }
+  };
+  let shown = mine();
+  upd = () => { if (mine() !== shown) { shown = mine(); paint(); } };
+  paint();
+  tickFn();
+}
+
+function choiceRevealView() {
+  const st = S.state, n = st.round, game = st.game, my = me();
+  const roles = answerersOf(game, st.mode, n);
+  const rd = R_(), ans = rd.ans || {};
+  const opts = optionsOf(game, n);
+  const lab = (k) => opts.find((o) => o.key === k);
+  const isStaff = !!TEAMS[my.team];
+  const pick = rd.picks?.[pid];
+  const pts = isStaff ? scoreChoice(game, st.mode, n, ans, pick) : 0;
+  const vis = (o) => !o ? "—" : game === "cup" || game === "nunchi" ? esc(o.label) : o.icon;
+  let msg, cls = "idle", snd = null;
+  if (!isStaff) msg = roles.includes(my.team) ? "답을 공개했어요!" : "결과를 확인하세요";
+  else if (!pick) { msg = "이번 라운드는 안 냈어요"; snd = "lose"; }
+  else if (pts > 0) { msg = `${game === "rps" ? "이겼어요" : "맞혔어요"}! +${pts}점`; cls = "cheer"; snd = "win"; }
+  else if (game === "rps" && !beats(ans[st.mode], pick)) { msg = "비겼어요"; snd = "draw"; }
+  else { msg = game === "rps" ? "졌어요…" : "아쉬워요, 땡!"; snd = "lose"; }
+  let total = 0;
+  if (isStaff) for (let k = 1; k <= n; k++) { const r = R_(k); total += scoreChoice(game, st.mode, k, r.ans, r.picks?.[pid]); }
+  shell(`<p class="msg pxtext">ROUND ${n} 결과</p>
+    <div class="vs pxbox">${roles.map((r) => `<div><div class="muted">${roleName(r)}</div><div class="hand-big ${game}">${vis(lab(ans[r]))}</div></div>`).join("")}
+      ${isStaff ? `<div class="vs-x">VS</div><div><div class="muted">나</div><div class="hand-big ${game}">${vis(lab(pick))}</div></div>` : ""}</div>
+    <div class="hero">${personHtml(pid, my.name, my.team, cls)}</div>
+    <div class="card pxbox"><p class="msg">${msg}</p>${isStaff ? `<p class="muted">이 게임 내 점수 ${total}점 · 다음 라운드를 기다려 주세요</p>` : ""}</div>`);
+  if (snd) setTimeout(() => sfx[snd](), 1200);   // TV 북소리가 끝날 즈음
+}
+
+// ---------- 10초 맞히기 ----------
+function secSetupView() {
+  const st = S.state, n = st.round, my = me();
+  const myRole = ROLES[my.team] ? my.team : null;
+  if (!myRole) {
+    return shell(`<p class="msg pxtext">⏱️ 10초 맞히기 · ROUND ${n}/${SEC10.rounds}</p>
+      <div class="card pxbox"><p class="msg">청장님·국장님이 비밀 목표 시간을 정하고 있어요</p>
+        <p class="muted">시작하면 시계 없이 속으로 세다가<br>목표 시간이라고 생각될 때 STOP을 누르세요!</p></div>
+      <div class="hero">${personHtml(pid, my.name, my.team, "idle")}</div>`);
+  }
+  let val = R_().target?.[myRole] ?? 15;
+  shell(`<p class="msg pxtext">⏱️ 10초 맞히기 · ROUND ${n}/${SEC10.rounds}</p>
+    <div class="card pxbox"><p class="msg">${roleName(myRole)}, 비밀 목표 시간을 정해 주세요</p>
+      <p class="muted">${SEC10.min}~${SEC10.max}초 · 직원들에게는 비밀이에요</p>
+      <p class="big pxtext" id="tv" style="font-size:72px;margin:10px 0">${val}초</p>
+      <div class="stepper"><button class="hand-btn" id="m1">−1</button><button class="hand-btn" id="m05">−0.5</button><button class="hand-btn" id="p05">+0.5</button><button class="hand-btn" id="p1">+1</button></div>
+      <p class="muted" id="saved"></p>
+      <button class="btn gold" id="ok" style="width:100%;font-size:20px;margin-top:10px">이 시간으로 정하기</button></div>`);
+  const show = () => ($("tv").textContent = `${val}초`);
+  const add = (d) => { val = Math.min(SEC10.max, Math.max(SEC10.min, Math.round((val + d) * 2) / 2)); sfx.click(); show(); };
+  $("m1").onclick = () => add(-1); $("m05").onclick = () => add(-0.5); $("p05").onclick = () => add(0.5); $("p1").onclick = () => add(1);
+  $("ok").onclick = () => { sfx.pick(); db.set(`game/rounds/r${n}/target/${myRole}`, val); $("saved").textContent = `${val}초로 정했어요 ✅ (바꾸려면 다시 누르세요)`; };
+  if (R_().target?.[myRole] != null) $("saved").textContent = `${R_().target[myRole]}초로 정했어요 ✅`;
+}
+
+function secRunView() {
+  const st = S.state, n = st.round, my = me();
+  const isStaff = !!TEAMS[my.team];
+  const done = () => R_().press?.[pid] != null;
+  shell(`<p class="msg pxtext">⏱️ 10초 맞히기 · ROUND ${n}/${SEC10.rounds}</p>
+    <div id="cdw" style="display:flex;flex-direction:column;align-items:center;gap:10px"><p class="big pxtext" id="cdn" style="font-size:120px">3</p>
+      <div class="card pxbox"><p class="msg">시작 신호부터 속으로 세세요!</p><p class="muted">시계는 보이지 않아요</p></div></div>
+    <div id="runw" style="display:none;width:100%;flex:1;flex-direction:column;gap:12px">
+      ${isStaff ? `<button class="pad stop" id="stop"><b>STOP</b><span>목표 시간이다 싶을 때 한 번만!</span></button>`
+        : `<div class="card pxbox"><p class="msg">직원들이 속으로 세는 중이에요</p></div>`}
+      <div class="card pxbox" id="pressed" style="display:none"><p class="msg">눌렀어요! ✋</p><p class="muted">결과를 기다려 주세요</p></div></div>`);
+  if (isStaff) $("stop").addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    if (done() || db.now() < st.startAt) return;
+    sfx.stop();
+    db.set(`game/rounds/r${n}/press/${pid}`, Math.max(0, db.now() - st.startAt));
+    $("stop").style.display = "none"; $("pressed").style.display = "block";
+  });
+  tickFn = () => {
+    const cdw = $("cdw"), runw = $("runw");
+    if (!cdw) return;
+    const left = st.startAt - db.now();
+    cdSound(left);
+    if (left > 0) { cdw.style.display = "flex"; runw.style.display = "none"; $("cdn").textContent = Math.ceil(left / 1000); }
+    else {
+      cdw.style.display = "none"; runw.style.display = "flex";
+      if (isStaff && done()) { $("stop").style.display = "none"; $("pressed").style.display = "block"; }
+    }
+  };
+  tickFn();
+}
+
+function secRevealView() {
+  const st = S.state, n = st.round, my = me(), rd = R_();
+  const isStaff = !!TEAMS[my.team];
+  const staffIds = Object.entries(S.players).filter(([, p]) => TEAMS[p.team]).map(([id]) => id);
+  const { pts } = sec10RoundPts(rd, staffIds);
+  const mineMs = rd.press?.[pid];
+  const got = pts[pid] || 0;
+  shell(`<p class="msg pxtext">⏱️ ROUND ${n} 결과</p>
+    <div class="card pxbox"><p class="msg">청장님 목표 ${rd.target?.boss ?? "-"}초 · 국장님 목표 ${rd.target?.guk ?? "-"}초</p>
+      ${isStaff ? `<p class="msg" style="font-size:26px">내 기록 ${mineMs != null ? `${(mineMs / 1000).toFixed(2)}초` : "안 누름"}</p>` : ""}</div>
+    <div class="hero">${personHtml(pid, my.name, my.team, got ? "cheer" : "idle")}</div>
+    ${isStaff ? `<div class="card pxbox"><p class="msg">${got ? `가장 가까웠어요! +${got}점` : "아쉽게 가장 가깝지는 않았어요"}</p></div>` : ""}`);
+  if (isStaff) setTimeout(() => (got ? sfx.win() : sfx.lose()), 1200);
+}
 
 // ---------- 결과 ----------
 function resultView() {
@@ -232,17 +361,18 @@ function resultView() {
     <div class="hero">${personHtml(pid, me()?.name || "", me()?.team || "", iWon ? "cheer" : "idle")}</div>
     <div class="card pxbox">${mine ? `<p class="msg">${myRec}</p>` : `<p class="msg">수고하셨어요!</p>`}
       ${myTeam ? `<p class="muted">${esc(myTeam.name)} ${myTeam.rank}위 · 평균 ${fmt(myTeam.avg)}</p>` : ""}</div>`);
+  setTimeout(() => (iWon || myTeam?.rank === 1 ? sfx.fanfare() : sfx.goal()), 300);
 }
 
 // 단체전 결과: 1·2·3위 과만 보여 줌
 function teamResultView(R) {
-  const title = R.kind === "rps" ? `${ROLES[R.mode]?.name || ""}을 이겨라` : "";
   const myKey = me()?.team;
   const mineWon = (R.teams || []).some((t) => t.key === myKey && t.rank === 1);
   const medal = ["", "🥇", "🥈", "🥉"];
   shell(`<p class="big pxtext" style="font-size:40px">🏁 경기 종료</p>
-    <div class="card pxbox"><p class="muted" style="margin:0">${esc(title)} 결과 · 단체전</p>
+    <div class="card pxbox"><p class="muted" style="margin:0">${esc(R.title || "")} 결과 · 단체전</p>
       ${(R.teams || []).slice(0, 3).map((t) => `<p class="msg team-row ${t.key === myKey ? "mine" : ""}" style="--c:${TEAMS[t.key].color}">${medal[t.rank] || ""} ${t.rank}위 ${esc(t.name)}</p>`).join("")}</div>
     <div class="hero">${personHtml(pid, me()?.name || "", myKey || "", mineWon ? "cheer" : "idle")}</div>
     ${TEAMS[myKey] ? `<div class="card pxbox"><p class="msg">${mineWon ? "우리 과 우승! 🎉" : "수고하셨어요!"}</p></div>` : ""}`);
+  setTimeout(() => (mineWon ? sfx.fanfare() : sfx.goal()), 300);
 }

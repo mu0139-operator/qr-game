@@ -81,3 +81,11 @@ img, .pixel { image-rendering: pixelated; }
   font-family: "Galmuri11B", monospace; letter-spacing: .06em;
 }
 .titlebox .main { font-family: "Galmuri11B", monospace; font-weight: normal; line-height: 1.15; margin: 14px 0 0; }
+
+/* ---------- 픽셀 컵 ---------- */
+.cup { position: relative; display: flex; flex-direction: column; align-items: center; width: var(--cupw, 90px); }
+.cup-body { width: 100%; height: auto; display: block; position: relative; z-index: 2; transition: transform .5s steps(5, jump-none); filter: drop-shadow(3px 3px 0 rgba(0,0,0,.35)); }
+.cup.lifted .cup-body { transform: translateY(-32%); }
+.cup-floor { height: calc(var(--cupw, 90px) * .32); width: 100%; display: flex; justify-content: center; align-items: flex-end; margin-top: calc(var(--cupw, 90px) * -.36); position: relative; z-index: 1; }
+.cup-ball { width: 36%; height: auto; }
+.cup-label { font-family: "Galmuri11B", monospace; margin-top: 6px; font-size: calc(var(--cupw, 90px) * .2); background: #fff; border: 3px solid var(--ink); padding: 0 8px; }

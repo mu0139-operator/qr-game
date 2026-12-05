@@ -33,8 +33,74 @@ export const HANDS = {
 export const HAND_KEYS = Object.keys(HANDS);
 export const beats = (a, b) =>
   (a === "rock" && b === "scissors") || (a === "scissors" && b === "paper") || (a === "paper" && b === "rock");
-export const RPS_ROUNDS = 5;
-export const RPS_PICK_SEC = 10;
+
+// ---------- 게임 목록 ----------
+// 눈치 게임 문제: 청장님·국장님이 고른 답을 직원들이 맞혀요 (보기 2개 이상 가능)
+export const NUNCHI_QS = [
+  { q: "커피와 차 중에 더 좋아하는 것은?", opts: ["커피", "차"] },
+  { q: "아침형일까요, 저녁형일까요?", opts: ["아침형", "저녁형"] },
+  { q: "휴가로 가고 싶은 곳은?", opts: ["바다", "산"] },
+  { q: "중국집에서 고를 메뉴는?", opts: ["짜장면", "짬뽕"] },
+  { q: "영화는 어디서 볼까요?", opts: ["영화관", "집에서"] }
+];
+export const NUNCHI_PTS = { boss: 5, guk: 3 };
+export const SEC10 = { rounds: 3, min: 10, max: 20, limit: 30, pts: { boss: 5, guk: 3 } };
+
+// 라운드형 게임 (청장님·국장님이 답을 내고 직원이 맞힘)
+export const GAMES = {
+  race:    { name: "100M 달리기",    icon: "🏃" },
+  rps:     { name: "가위바위보",     icon: "✊", rounds: 5, sec: 10 },
+  oddeven: { name: "홀짝 맞히기",    icon: "⚪", rounds: 5, sec: 10 },
+  cup:     { name: "컵 아래 숨기기", icon: "🥤", rounds: 5, sec: 10 },
+  nunchi:  { name: "눈치 게임",      icon: "👀", rounds: NUNCHI_QS.length, sec: 15 },
+  sec10:   { name: "10초 맞히기",    icon: "⏱️", rounds: SEC10.rounds }
+};
+export const CHOICE_GAMES = ["rps", "oddeven", "cup", "nunchi"];
+export const gameTitle = (game, mode) => (game === "rps" ? `${ROLES[mode]?.name || ""}을 이겨라` : GAMES[game]?.name || "");
+
+// 그 라운드에 답을 내는 사람: 가위바위보는 고른 쪽, 홀짝·컵은 홀수 라운드 청장님/짝수 라운드 국장님, 눈치는 두 분 모두
+export function answerersOf(game, mode, n) {
+  if (game === "rps") return [mode];
+  if (game === "nunchi") return ["boss", "guk"];
+  return [n % 2 === 1 ? "boss" : "guk"];
+}
+
+// 보기 목록
+export function optionsOf(game, n) {
+  if (game === "rps") return HAND_KEYS.map((k) => ({ key: k, icon: HANDS[k].icon, label: HANDS[k].name }));
+  if (game === "oddeven") return [{ key: "odd", icon: "●", label: "홀" }, { key: "even", icon: "●●", label: "짝" }];
+  if (game === "cup") return ["1", "2", "3"].map((k) => ({ key: k, icon: "", label: `${k}번 컵` }));
+  if (game === "nunchi") return (NUNCHI_QS[n - 1]?.opts || []).map((o, i) => ({ key: String(i), icon: "", label: o }));
+  return [];
+}
+
+// 한 라운드에서 직원 한 명이 얻는 점수 (ans: { boss: 답, guk: 답 })
+export function scoreChoice(game, mode, n, ans, pick) {
+  if (!pick || !ans) return 0;
+  if (game === "rps") return beats(pick, ans[mode]) ? n : 0;
+  if (game === "nunchi") return (pick === ans.boss ? NUNCHI_PTS.boss : 0) + (pick === ans.guk ? NUNCHI_PTS.guk : 0);
+  const who = answerersOf(game, mode, n)[0];
+  return pick === ans[who] ? n : 0;
+}
+
+// 10초 맞히기 한 라운드: 청장님 목표에 가장 가까운 직원 +5, 국장님 목표에 가장 가까운 직원 +3
+export function sec10RoundPts(round, staffIds) {
+  const pts = {}, best = {};
+  ["boss", "guk"].forEach((role) => {
+    const target = round?.target?.[role];
+    if (target == null) return;
+    let min = Infinity, who = [];
+    staffIds.forEach((pid) => {
+      const t = round?.press?.[pid];
+      if (t == null) return;
+      const d = Math.abs(t / 1000 - target);
+      if (d < min - 1e-9) { min = d; who = [pid]; } else if (Math.abs(d - min) < 1e-9) who.push(pid);
+    });
+    who.forEach((pid) => (pts[pid] = (pts[pid] || 0) + SEC10.pts[role]));
+    best[role] = { who, diff: min };
+  });
+  return { pts, best };
+}
 
 const params = new URLSearchParams(location.search);
 const roomParam = (params.get("room") || "").trim();
@@ -208,17 +274,20 @@ export function computeResults(roster, players, finish, endMs) {
   return { kind: "race", winners, ranking: [...ranking, ...dnf], teams, endMs };
 }
 
-// 가위바위보 결과: N라운드에서 이기면 N점. 부서 순위는 평균 점수가 높은 순.
-// rounds: { r1: { answer, picks: { pid: hand } }, ... }
-export function computeRpsResults(players, rounds, mode) {
-  const staff = Object.entries(players).filter(([, p]) => TEAMS[p.team]).map(([pid, p]) => ({ pid, name: p.name, team: p.team }));
-  staff.forEach((p) => {
-    p.pts = 0; p.wins = 0;
-    for (let n = 1; n <= RPS_ROUNDS; n++) {
-      const r = rounds?.[`r${n}`];
-      if (r?.answer && beats(r.picks?.[p.pid], r.answer)) { p.pts += n; p.wins++; }
+// 단체전 결과 (가위바위보·홀짝·컵·눈치·10초): 직원별 점수 → 과별 평균 점수 높은 순
+export function computeGameResults(game, mode, players, rounds) {
+  const staff = Object.entries(players || {}).filter(([, p]) => TEAMS[p.team]).map(([pid, p]) => ({ pid, name: p.name, team: p.team, pts: 0 }));
+  const total = GAMES[game]?.rounds || 0;
+  for (let n = 1; n <= total; n++) {
+    const r = rounds?.[`r${n}`];
+    if (!r) continue;
+    if (game === "sec10") {
+      const { pts } = sec10RoundPts(r, staff.map((p) => p.pid));
+      staff.forEach((p) => (p.pts += pts[p.pid] || 0));
+    } else {
+      staff.forEach((p) => (p.pts += scoreChoice(game, mode, n, r.ans, r.picks?.[p.pid])));
     }
-  });
+  }
   const ranking = staff.sort((a, b) => b.pts - a.pts);
   ranking.forEach((r, i) => (r.rank = i > 0 && r.pts === ranking[i - 1].pts ? ranking[i - 1].rank : i + 1));
   const teams = TEAM_KEYS.map((key) => {
@@ -226,6 +295,19 @@ export function computeRpsResults(players, rounds, mode) {
     return { key, name: TEAMS[key].name, count: ms.length, avg: ms.length ? Math.round((ms.reduce((a, r) => a + r.pts, 0) / ms.length) * 100) / 100 : 0 };
   }).filter((t) => t.count > 0).sort((a, b) => b.avg - a.avg);
   teams.forEach((t, i) => (t.rank = i > 0 && t.avg === teams[i - 1].avg ? teams[i - 1].rank : i + 1));
-  const top = ranking[0]?.pts || 0;
-  return { kind: "rps", mode, winners: top > 0 ? ranking.filter((r) => r.pts === top) : [], ranking, teams };
+  return { kind: "team", game, mode: mode || null, title: gameTitle(game, mode), ranking, teams };
+}
+
+// ---------- 픽셀 컵 (컵 아래 숨기기) ----------
+export function cupHtml(label, { lifted = false, ball = false, color = "#E2574C" } = {}) {
+  // 엎어 놓은 컵 (위가 좁고 아래가 넓음)
+  const g = ["...CCCC...", "..CCCCCC..", "..CWWWWC..", "..CCCCCC..", ".CCCCCCCC.", ".CCCCCCCC.", ".CWWWWWWC.", ".CCCCCCCC.", "CCCCCCCCCC", "CCCCCCCCCC", "DDDDDDDDDD"];
+  const pal = { C: color, W: "#FFFFFF", D: "#7A2A22" };
+  let r = "";
+  g.forEach((row, y) => [...row].forEach((c, x) => { if (c !== ".") r += `<rect x="${x + 1}" y="${y + 1}" width="1.02" height="1.02" fill="${pal[c]}"/>`; }));
+  const ballSvg = `<svg class="cup-ball" viewBox="0 0 6 6" shape-rendering="crispEdges"><rect x="1" y="0" width="4" height="6" fill="#FFC83D"/><rect x="0" y="1" width="6" height="4" fill="#FFC83D"/><rect x="1" y="1" width="2" height="2" fill="#FFF3C4"/></svg>`;
+  return `<div class="cup ${lifted ? "lifted" : ""}">
+    <svg class="cup-body" viewBox="0 0 12 13" shape-rendering="crispEdges">${r}</svg>
+    <div class="cup-floor">${ball ? ballSvg : ""}</div>
+    ${label ? `<div class="cup-label">${esc(label)}</div>` : ""}</div>`;
 }
