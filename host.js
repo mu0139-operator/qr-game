@@ -1,19 +1,21 @@
 // 진행 화면 (TV·노트북에 띄우는 화면)
 import {
-  db, ROOM, MOCK, TEAMS, TEAM_KEYS, RACE_M, TITLE_SUB, TITLE_MAIN,
-  personHtml, fmt, esc, computeResults
+  db, ROOM, MOCK, TEAMS, TEAM_KEYS, ROLES, ROLE_KEYS, RACE_M, TITLE_SUB, TITLE_MAIN,
+  HANDS, HAND_KEYS, beats, RPS_ROUNDS, RPS_PICK_SEC, infoOf,
+  personHtml, fmt, esc, computeResults, computeRpsResults
 } from "./common.js";
 import { ROOM_CODE } from "./firebase-config.js";
 
 const $ = (q) => document.querySelector(q);
 const app = $("#app"), controls = $("#controls"), cdEl = $("#cd");
 
-const S = { state: { phase: "lobby" }, players: {}, race: {}, results: null };
+const S = { state: { phase: "lobby" }, players: {}, race: {}, rps: {}, results: null };
 let viewKey = "";
 
 db.listen("state", (v) => { S.state = v || { phase: "lobby" }; render(); });
 db.listen("players", (v) => { S.players = v || {}; render(); });
 db.listen("race", (v) => { S.race = v || {}; if (S.state.phase === "race") { render(); updateRace(); checkEnd(); } });
+db.listen("rps", (v) => { S.rps = v || {}; if (S.state.phase === "rps") view?.update?.(); });
 db.listen("results", (v) => { S.results = v; if (S.state.phase === "result") render(true); });
 
 const plist = () => Object.entries(S.players)
@@ -34,14 +36,21 @@ function setControls(btns) {
 
 function render(force = false) {
   const ph = S.state.phase;
-  const key = ph === "race" ? `race:${S.state.id}:${S.race.id}:${(S.race.roster || []).length}` : ph;
+  const st = S.state;
+  const key = ph === "race" ? `race:${st.id}:${S.race.id}:${(S.race.roster || []).length}`
+    : ph === "rps" ? `rps:${st.id}:${st.round}:${st.step}` : ph;
   if (ph !== "result") stopFireworks();
   if (ph === "lobby") return lobbyView(key !== viewKey);
-  if (!force && key === viewKey) return;
+  if (!force && key === viewKey) { if (ph === "rps") view?.update?.(); return; }
   viewKey = key;
+  view = null;
   if (ph === "race") { if (S.race.id === S.state.id) raceView(); else viewKey = ""; }
+  else if (ph === "rps") view = st.step === "reveal" ? rpsRevealView() : rpsPickView();
   else if (ph === "result") resultView();
 }
+let view = null;
+const roleHolder = (role) => plist().find((p) => p.team === role);
+const staffList = () => plist().filter((p) => TEAMS[p.team]);
 
 // ---------- 첫 화면 (로비) ----------
 function joinUrl() {
@@ -68,7 +77,9 @@ function lobbyView(fresh) {
     else $("#qr").innerHTML = `<p style="word-break:break-all;font-size:14px">${esc(joinUrl())}</p>`;
   }
   $("#counts").innerHTML = TEAM_KEYS.map((k) =>
-    `<span class="count" style="--c:${TEAMS[k].color}">${TEAMS[k].name} ${ps.filter((p) => p.team === k).length}명</span>`).join("");
+    `<span class="count" style="--c:${TEAMS[k].color}">${TEAMS[k].name} ${ps.filter((p) => p.team === k).length}명</span>`).join("")
+    + ROLE_KEYS.map((k) => { const h = ps.find((p) => p.team === k);
+      return `<span class="count" style="--c:${ROLES[k].color}">👑 ${ROLES[k].name} ${h ? "입장" : "대기"}</span>`; }).join("");
   const wrap = $("#crowdWrap");
   if (!ps.length) {
     wrap.innerHTML = `<div class="empty-hint pxbox">QR을 찍고 이름을 입력하면 여기에 캐릭터가 나타나요!</div>`;
@@ -95,7 +106,9 @@ function lobbyView(fresh) {
       if (!armed) { armed = true; e.target.textContent = "한 번 더 누르면 모두 내보내요"; e.target.classList.add("red"); return; }
       db.update("", { players: null, race: null, results: null, state: { phase: "lobby" } });
     } },
-    { label: `🏃 100M 달리기 시작 (${ps.length}명)`, cls: "gold", disabled: !ps.length, on: startRace }
+    { label: `🏃 100M 달리기`, cls: "gold", disabled: !ps.length, on: startRace },
+    { label: `✊ 청장님을 이겨라`, disabled: !ps.length, on: () => startRps("boss") },
+    { label: `✋ 국장님을 이겨라`, disabled: !ps.length, on: () => startRps("guk") }
   ]);
 }
 
@@ -205,39 +218,140 @@ async function endRace() {
 }
 
 // ---------- 결과 (1등 · 우승과) ----------
+const RPS_TITLE = (mode) => `${ROLES[mode]?.name || ""}을 이겨라`;
 function resultView() {
   const R = S.results;
   if (!R?.ranking) { app.innerHTML = ""; viewKey = ""; return; }
+  const isRps = R.kind === "rps";
   const w = R.winners || [], top = R.teams?.[0];
   const topTeams = (R.teams || []).filter((t) => t.rank === 1);
-  const winNames = w.map((x) => x.name).join(", ") || "-";
+  const names = (list, max) => list.length > max ? `${list.slice(0, max).map((x) => x.name).join(", ")} 외 ${list.length - max}명` : list.map((x) => x.name).join(", ");
+  const winNames = names(w, 4) || "-";
   const teamNames = topTeams.map((t) => t.name).join(", ") || "-";
   const members = R.ranking.filter((r) => topTeams.some((t) => t.key === r.team)).slice(0, 8);
+  const title = isRps ? `✊ ${RPS_TITLE(R.mode)} 결과` : "🏃 100M 달리기 결과";
+  const rec = (r) => isRps ? `${r.pts}점` : r.t != null ? fmt(r.t) : "미완주";
+  const teamVal = (t) => isRps ? `${t.avg}점` : fmt(t.avg);
   app.innerHTML = `<div class="result">
-    <span class="kicker">🏃 100M 달리기 결과</span>
+    <span class="kicker">${title}</span>
     <div class="headline pxtext">1등 ${esc(winNames)}, 우승과 ${esc(teamNames)}</div>
     <div class="awards">
-      <div class="award first"><span class="lbl">🥇 1등</span>
-        <div class="people">${w.map((x) => personHtml(x.pid, x.name, x.team, "cheer")).join("")}</div>
-        <div class="nm">${esc(winNames)}</div>
-        <div class="sb">${esc(w.map((x) => TEAMS[x.team]?.name || "").join(", "))} · ${fmt(w[0]?.t)}</div></div>
+      <div class="award first"><span class="lbl">🥇 1등${w.length > 1 ? ` (${w.length}명)` : ""}</span>
+        <div class="people">${w.slice(0, 8).map((x) => personHtml(x.pid, x.name, x.team, "cheer")).join("")}</div>
+        <div class="nm" style="${w.length > 2 ? "font-size:clamp(22px,2.6vw,44px)" : ""}">${esc(winNames)}</div>
+        <div class="sb">${w[0] ? (isRps ? `${w[0].pts}점 · ${w[0].wins}번 이김` : `${esc(infoOf(w[0].team)?.name || "")} · ${fmt(w[0].t)}`) : "이긴 사람이 없어요"}</div></div>
       <div class="award"><span class="lbl">🏆 우승과</span>
         <div class="people">${members.map((x) => personHtml(x.pid, x.name, x.team, "cheer")).join("")}</div>
         <div class="nm">${esc(teamNames)}</div>
-        <div class="sb">통과 시간 평균 ${fmt(top?.avg)} · ${top?.count || 0}명</div></div>
+        <div class="sb">${isRps ? "평균 점수" : "통과 시간 평균"} ${top ? teamVal(top) : "-"} · ${top?.count || 0}명</div></div>
     </div>
     <div class="tables">
-      <div class="tbl"><h3>부서 순위 (통과 시간 평균, 짧을수록 1위)</h3>
-        ${(R.teams || []).map((t) => `<div class="r"><span>${t.rank}위</span><span>${esc(t.name)} <span class="muted">(${t.count}명)</span></span><b>${fmt(t.avg)}</b></div>`).join("")}</div>
+      <div class="tbl"><h3>부서 순위 (${isRps ? "평균 점수, 높을수록 1위" : "통과 시간 평균, 짧을수록 1위"})</h3>
+        ${(R.teams || []).map((t) => `<div class="r"><span>${t.rank}위</span><span>${esc(t.name)} <span class="muted">(${t.count}명)</span></span><b>${teamVal(t)}</b></div>`).join("")}</div>
       <div class="tbl"><h3>개인 기록 TOP 10</h3>
-        ${R.ranking.slice(0, 10).map((r) => `<div class="r"><span>${r.rank ? r.rank + "등" : "-"}</span><span>${esc(r.name)} <span class="muted">${esc(TEAMS[r.team]?.name || "")}</span></span><b>${r.t != null ? fmt(r.t) : "미완주"}</b></div>`).join("")}</div>
+        ${R.ranking.slice(0, 10).map((r) => `<div class="r"><span>${r.rank ? r.rank + "등" : "-"}</span><span>${esc(r.name)} <span class="muted">${esc(infoOf(r.team)?.name || "")}</span></span><b>${rec(r)}</b></div>`).join("")}</div>
     </div></div>`;
   startFireworks();
   setControls([
     { label: "로비로", cls: "ghost", on: () => db.update("", { state: { phase: "lobby" } }) },
-    { label: "🔁 다시 달리기", on: startRace }
+    isRps ? { label: "🔁 다시 하기", on: () => startRps(R.mode) } : { label: "🔁 다시 달리기", on: startRace }
   ]);
 }
+
+// ---------- 가위바위보 (청장님을 이겨라 / 국장님을 이겨라) ----------
+async function startRps(mode) {
+  const id = String(Date.now());
+  await db.update("", {
+    rps: { id, mode }, results: null,
+    state: { phase: "rps", id, mode, round: 1, step: "pick", endAt: db.now() + RPS_PICK_SEC * 1000 }
+  });
+}
+const roundData = () => S.rps?.rounds?.[`r${S.state.round}`] || {};
+
+function rpsPickView() {
+  const st = S.state, n = st.round, role = ROLES[st.mode];
+  const holder = roleHolder(st.mode);
+  app.innerHTML = `<div class="rps">
+    <div class="race-top"><h1>✊ ${esc(RPS_TITLE(st.mode))}</h1><span class="sp"></span>
+      <span class="done">ROUND ${n} / ${RPS_ROUNDS}</span><span class="clock" id="clk"></span></div>
+    <div class="rps-body">
+      <div class="rps-boss">${holder ? personHtml(holder.pid, holder.name, holder.team, "idle") : `<div class="pxbox" style="padding:16px">${role.name}이 아직 입장하지 않았어요<br><span class="muted">시간이 끝나면 컴퓨터가 대신 내요</span></div>`}
+        <p class="rps-status pxbox" id="ans"></p></div>
+      <div class="rps-info">
+        <p class="pxtext rps-big">${esc(role.name)}을 이겨라!</p>
+        <p class="pxbox rps-pts">이기면 <b>${n}점</b></p>
+        <p class="pxbox rps-cnt" id="cnt"></p>
+      </div></div></div>`;
+  setControls([
+    { label: "로비로 (중단)", cls: "ghost", on: () => db.update("", { state: { phase: "lobby" } }) },
+    { label: "지금 마감하고 공개", cls: "red", on: () => revealRound() }
+  ]);
+  const update = () => {
+    const rd = roundData(), staff = staffList();
+    const picked = staff.filter((p) => rd.picks?.[p.pid]).length;
+    $("#ans").textContent = rd.answer ? `${role.name} 선택 완료 ✅` : `${role.name} 고르는 중…`;
+    $("#cnt").textContent = `낸 사람 ${picked} / ${staff.length}명`;
+  };
+  update();
+  return { update, tick() { $("#clk").textContent = Math.max(0, Math.ceil((st.endAt - db.now()) / 1000)); } };
+}
+
+let revealing = "";
+async function revealRound() {
+  const st = S.state;
+  if (st.phase !== "rps" || st.step !== "pick") return;
+  const k = `${st.id}:${st.round}`;
+  if (revealing === k) return;
+  revealing = k;
+  const up = { state: { ...st, step: "reveal" } };
+  if (!roundData().answer) {   // 청장님·국장님이 고르지 않았으면 컴퓨터가 대신
+    up[`rps/rounds/r${st.round}/answer`] = HAND_KEYS[Math.floor(Math.random() * 3)];
+    up[`rps/rounds/r${st.round}/auto`] = true;
+  }
+  await db.update("", up);
+}
+
+function rpsRevealView() {
+  const st = S.state, n = st.round, role = ROLES[st.mode];
+  const rd = roundData(), ans = rd.answer, staff = staffList();
+  const holder = roleHolder(st.mode);
+  const col = (h) => {
+    const who = staff.filter((p) => rd.picks?.[p.pid] === h);
+    const res = beats(h, ans) ? "win" : beats(ans, h) ? "lose" : "draw";
+    const label = res === "win" ? `이김 +${n}점` : res === "lose" ? "짐" : "비김";
+    return `<div class="rps-col ${res}"><div class="hand">${HANDS[h].icon}</div><div class="hn">${HANDS[h].name}</div>
+      <div class="hc">${who.length}명</div><div class="hr">${label}</div>
+      ${res === "win" ? `<div class="winners">${who.slice(0, 24).map((p) => personHtml(p.pid, p.name, p.team, "cheer")).join("")}${who.length > 24 ? `<span class="more">외 ${who.length - 24}명</span>` : ""}</div>` : ""}</div>`;
+  };
+  const none = staff.filter((p) => !rd.picks?.[p.pid]).length;
+  app.innerHTML = `<div class="rps">
+    <div class="race-top"><h1>✊ ${esc(RPS_TITLE(st.mode))}</h1><span class="sp"></span><span class="done">ROUND ${n} / ${RPS_ROUNDS} 결과</span></div>
+    <div class="rps-reveal">
+      <div class="rps-ans pxbox">${holder ? personHtml(holder.pid, holder.name, holder.team, "idle") : ""}
+        <div><div class="muted">${esc(role.name)}${rd.auto ? " (컴퓨터 대신)" : ""}</div><div class="hand big">${HANDS[ans]?.icon || "?"}</div><div class="hn">${HANDS[ans]?.name || ""}</div></div></div>
+      <div class="rps-cols">${HAND_KEYS.map(col).join("")}</div>
+      ${none ? `<p class="muted pxbox" style="padding:4px 10px">안 낸 사람 ${none}명</p>` : ""}
+    </div></div>`;
+  const last = n >= RPS_ROUNDS;
+  setControls([
+    { label: "로비로 (중단)", cls: "ghost", on: () => db.update("", { state: { phase: "lobby" } }) },
+    last ? { label: "🏆 최종 결과 보기", cls: "gold", on: finishRps }
+      : { label: `다음 라운드 (ROUND ${n + 1})`, cls: "gold", on: () => db.update("", { state: { ...st, round: n + 1, step: "pick", endAt: db.now() + RPS_PICK_SEC * 1000 } }) }
+  ]);
+  return { update() { if (roundData().answer !== ans) { viewKey = ""; render(); } } };
+}
+
+async function finishRps() {
+  const results = computeRpsResults(S.players, S.rps?.rounds || {}, S.state.mode);
+  await db.update("", { results, state: { phase: "result", id: S.state.id } });
+}
+
+// 가위바위보 타이머: 시간이 끝나면 자동 공개
+setInterval(() => {
+  if (S.state.phase !== "rps") return;
+  view?.tick?.();
+  if (S.state.step === "pick" && db.now() > S.state.endAt + 600) revealRound();
+}, 200);
 
 // ---------- 폭죽 (결과 화면 양옆에서 발사) ----------
 const fx = document.getElementById("fx"), ctx = fx.getContext("2d");

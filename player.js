@@ -1,21 +1,25 @@
 // 참가자 화면 (직원 휴대폰)
-import { db, TEAMS, TEAM_KEYS, RACE_M, TITLE_SUB, TITLE_MAIN, personHtml, fmt, esc, store } from "./common.js";
+import {
+  db, TEAMS, TEAM_KEYS, ROLES, ROLE_KEYS, RACE_M, TITLE_SUB, TITLE_MAIN, HANDS, HAND_KEYS, beats, RPS_ROUNDS, infoOf,
+  personHtml, fmt, esc, store
+} from "./common.js";
 
 const app = document.getElementById("app");
 let pid = store("pid");
 if (!pid) { pid = "p" + Math.random().toString(36).slice(2, 10); store("pid", pid); }
 
-const S = { state: { phase: "lobby" }, players: {}, race: {}, results: null };
+const S = { state: { phase: "lobby" }, players: {}, race: {}, rps: {}, results: null };
 let viewKey = "", editing = false;
 
 db.listen("state", (v) => { S.state = v || { phase: "lobby" }; render(); });
 db.listen("players", (v) => { S.players = v || {}; render(); });
 db.listen("race", (v) => { S.race = v || {}; render(); });
+db.listen("rps", (v) => { S.rps = v || {}; render(); });
 db.listen("results", (v) => { S.results = v; render(); });
 
 const me = () => S.players[pid];
 const shell = (inner, top = true) => {
-  app.innerHTML = `${top && me() ? `<div class="top"><span>${esc(me().name)} · ${esc(TEAMS[me().team]?.name || "")}</span><span>${esc(TITLE_SUB)} 체육대회</span></div>` : ""}<div class="stage">${inner}</div>`;
+  app.innerHTML = `${top && me() ? `<div class="top"><span>${ROLES[me().team] ? "👑 " : ""}${esc(me().name)} · ${esc(infoOf(me().team)?.name || "")}</span><span>${esc(TITLE_SUB)} 체육대회</span></div>` : ""}<div class="stage">${inner}</div>`;
 };
 
 function render() {
@@ -25,13 +29,15 @@ function render() {
   if (!me() || editing) key = "join";
   else if (ph === "race" && inRace) key = `race:${S.state.id}`;
   else if (ph === "race") key = "watch";
+  else if (ph === "rps") key = `rps:${S.state.id}:${S.state.round}:${S.state.step}:${S.state.step === "reveal" ? S.rps?.rounds?.[`r${S.state.round}`]?.answer || "" : ""}`;
   else if (ph === "result") key = `result:${S.state.id}:${S.results?.ranking ? 1 : 0}`;
   else key = `lobby:${me().name}:${me().team}`;
-  if (key === viewKey) { if (key.startsWith("race:")) raceUpdate(); return; }
+  if (key === viewKey) { if (key.startsWith("race:")) raceUpdate(); if (key.startsWith("rps:")) rpsUpdate?.(); return; }
   viewKey = key;
   if (key === "join") joinView();
   else if (key.startsWith("race:")) raceView();
   else if (key === "watch") shell(`<div class="card pxbox"><p class="msg">경기가 진행 중이에요</p><p class="muted">이번 경기는 관전하고, 다음 경기부터 함께해요!</p></div>`);
+  else if (key.startsWith("rps:")) rpsView();
   else if (key.startsWith("result")) resultView();
   else lobbyView();
 }
@@ -47,6 +53,8 @@ function joinView() {
         <input id="nm" maxlength="8" placeholder="예) 홍길동" value="${esc(cur.name || "")}" autocomplete="off"></div>
       <div class="field" style="margin-top:12px"><label>소속 과</label>
         <div class="teams">${TEAM_KEYS.map((k) => `<button class="team-btn" data-k="${k}" style="--c:${TEAMS[k].color}">${TEAMS[k].name}</button>`).join("")}</div></div>
+      <div class="field" style="margin-top:12px"><label>특별 역할 <span class="muted" style="font-size:12px">(해당하시는 분만)</span></label>
+        <div class="teams roles">${ROLE_KEYS.map((k) => `<button class="team-btn" data-k="${k}" style="--c:${ROLES[k].color}">👑 ${ROLES[k].name}</button>`).join("")}</div></div>
       <p class="err" id="err"></p>
       <button class="btn gold" id="go" style="width:100%;font-size:22px">입장하기</button>
     </div>`, false);
@@ -63,6 +71,8 @@ function joinView() {
     const err = document.getElementById("err");
     if (!name) return (err.textContent = "이름을 입력해 주세요");
     if (!team) return (err.textContent = "소속 과를 골라 주세요");
+    const taken = ROLES[team] && Object.entries(S.players).some(([id, p]) => id !== pid && p.team === team);
+    if (taken) return (err.textContent = `${ROLES[team].name}은 이미 입장해 계세요`);
     err.textContent = "";
     await db.set(`players/${pid}`, { name, team, joinedAt: cur.joinedAt || db.now() });
     editing = false;
@@ -147,20 +157,79 @@ function raceUpdate() {
   }
 }
 
+// ---------- 가위바위보 ----------
+let rpsUpdate = null;
+function rpsView() {
+  const st = S.state, n = st.round, role = ROLES[st.mode], my = me();
+  clearInterval(rpsTimer);
+  if (!my || !role) return;
+  const rd = () => S.rps?.rounds?.[`r${n}`] || {};
+  const isAnswerer = my.team === st.mode;
+  const isStaff = !!TEAMS[my.team];
+  rpsUpdate = null;
+  if (st.step === "pick") {
+    if (!isAnswerer && !isStaff) {
+      return shell(`<p class="msg pxtext">✊ ${esc(role.name)}을 이겨라</p><div class="card pxbox"><p class="msg">ROUND ${n} 진행 중</p><p class="muted">이 게임은 관전해 주세요</p></div>`);
+    }
+    const path = isAnswerer ? `rps/rounds/r${n}/answer` : `rps/rounds/r${n}/picks/${pid}`;
+    const mine = () => (isAnswerer ? rd().answer : rd().picks?.[pid]);
+    shell(`<p class="msg pxtext">✊ ${esc(role.name)}을 이겨라 · ROUND ${n}/${RPS_ROUNDS}</p>
+      <p class="big pxtext" id="tm" style="font-size:72px"></p>
+      <div class="card pxbox"><p class="msg">${isAnswerer ? `${esc(role.name)}, 낼 손을 골라 주세요` : `${esc(role.name)}을 이기면 <b style="color:var(--red)">${n}점</b>!`}</p>
+        <p class="muted" id="hint">${isAnswerer ? "직원들에게는 비밀이에요" : "시간 안에 바꿀 수 있어요"}</p></div>
+      <div class="hands">${HAND_KEYS.map((h) => `<button class="hand-btn" data-h="${h}"><span>${HANDS[h].icon}</span>${HANDS[h].name}</button>`).join("")}</div>`);
+    const paint = () => {
+      const tm = document.getElementById("tm");
+      if (!tm) return;
+      document.querySelectorAll(".hand-btn").forEach((b) => b.classList.toggle("on", b.dataset.h === mine()));
+      const t = Math.max(0, Math.ceil((st.endAt - db.now()) / 1000));
+      tm.textContent = t;
+      if (HANDS[mine()]) document.getElementById("hint").textContent = `${HANDS[mine()].name}을(를) 냈어요 · 바꾸려면 다시 누르세요`;
+    };
+    document.querySelectorAll(".hand-btn").forEach((b) => (b.onclick = () => {
+      if (db.now() > st.endAt) return;
+      db.set(path, b.dataset.h);
+    }));
+    rpsUpdate = paint;
+    clearInterval(rpsTimer);
+    rpsTimer = setInterval(() => { if (viewKey.startsWith("rps:")) paint(); else clearInterval(rpsTimer); }, 250);
+    paint();
+  } else {
+    const ans = rd().answer, pick = rd().picks?.[pid];
+    const total = (() => { let t = 0; for (let k = 1; k <= n; k++) { const r = S.rps?.rounds?.[`r${k}`]; if (r?.answer && beats(r.picks?.[pid], r.answer)) t += k; } return t; })();
+    let msg, cls = "idle";
+    if (isAnswerer) msg = `${HANDS[ans]?.icon || ""} ${HANDS[ans]?.name || ""}을(를) 내셨어요`;
+    else if (!isStaff) msg = `${esc(role.name)}: ${HANDS[ans]?.icon || "?"} ${HANDS[ans]?.name || ""}`;
+    else if (!pick) msg = "이번 라운드는 안 냈어요";
+    else if (beats(pick, ans)) { msg = `이겼어요! +${n}점`; cls = "cheer"; }
+    else if (beats(ans, pick)) msg = "졌어요…";
+    else msg = "비겼어요";
+    shell(`<p class="msg pxtext">ROUND ${n} 결과</p>
+      <div class="vs pxbox"><div><div class="muted">${esc(role.name)}</div><div class="hand-big">${HANDS[ans]?.icon || "?"}</div></div>
+        ${isStaff ? `<div class="vs-x">VS</div><div><div class="muted">나</div><div class="hand-big">${HANDS[pick]?.icon || "—"}</div></div>` : ""}</div>
+      <div class="hero">${personHtml(pid, my.name, my.team, cls)}</div>
+      <div class="card pxbox"><p class="msg">${msg}</p>${isStaff ? `<p class="muted">지금까지 ${total}점 · 다음 라운드를 기다려 주세요</p>` : ""}</div>`);
+  }
+}
+let rpsTimer = null;
+
 // ---------- 결과 ----------
 function resultView() {
   const R = S.results;
   if (!R?.ranking) return shell(`<div class="card pxbox"><p class="msg">결과 집계 중…</p></div>`);
-  const w = (R.winners || []).map((x) => x.name).join(", ") || "-";
+  const isRps = R.kind === "rps";
+  const wl = R.winners || [];
+  const w = (wl.length > 3 ? `${wl.slice(0, 3).map((x) => x.name).join(", ")} 외 ${wl.length - 3}명` : wl.map((x) => x.name).join(", ")) || "-";
   const tops = (R.teams || []).filter((t) => t.rank === 1).map((t) => t.name).join(", ") || "-";
   const mine = R.ranking.find((r) => r.pid === pid);
   const myTeam = (R.teams || []).find((t) => t.key === me()?.team);
-  const iWon = (R.winners || []).some((x) => x.pid === pid);
+  const iWon = wl.some((x) => x.pid === pid);
+  const myRec = !mine ? "" : isRps ? `내 점수 ${mine.pts}점 · ${mine.rank}등` : mine.t != null ? `내 기록 ${fmt(mine.t)} · ${mine.rank}등` : "미완주";
   shell(`<p class="big pxtext" style="font-size:40px">🏁 경기 종료</p>
-    <div class="card pxbox"><p class="muted" style="margin:0">100M 달리기 결과</p>
-      <p class="msg" style="font-size:26px;margin:8px 0">🥇 1등 ${esc(w)}</p>
-      <p class="msg" style="font-size:26px;margin:8px 0">🏆 우승과 ${esc(tops)}</p></div>
+    <div class="card pxbox"><p class="muted" style="margin:0">${isRps ? `${esc(ROLES[R.mode]?.name || "")}을 이겨라` : "100M 달리기"} 결과</p>
+      <p class="msg" style="font-size:24px;margin:8px 0">🥇 1등 ${esc(w)}</p>
+      <p class="msg" style="font-size:24px;margin:8px 0">🏆 우승과 ${esc(tops)}</p></div>
     <div class="hero">${personHtml(pid, me()?.name || "", me()?.team || "", iWon ? "cheer" : "idle")}</div>
-    <div class="card pxbox">${mine ? `<p class="msg">내 기록 ${mine.t != null ? `${fmt(mine.t)} · ${mine.rank}등` : "미완주"}</p>` : `<p class="msg">이번 경기는 관전했어요</p>`}
-      ${myTeam ? `<p class="muted">${esc(myTeam.name)} ${myTeam.rank}위 · 평균 ${fmt(myTeam.avg)}</p>` : ""}</div>`);
+    <div class="card pxbox">${mine ? `<p class="msg">${myRec}</p>` : `<p class="msg">수고하셨어요!</p>`}
+      ${myTeam ? `<p class="muted">${esc(myTeam.name)} ${myTeam.rank}위 · 평균 ${isRps ? `${myTeam.avg}점` : fmt(myTeam.avg)}</p>` : ""}</div>`);
 }

@@ -61,6 +61,7 @@ img, .pixel { image-rendering: pixelated; }
   font-size: var(--tf, 14px); line-height: 1.25; padding: 1px 6px; border-radius: 0;
   white-space: nowrap; margin-bottom: 3px; box-shadow: 3px 3px 0 var(--c);
 }
+.person .crown { width: 58%; max-width: 46px; height: auto; display: block; margin-bottom: -2px; filter: drop-shadow(2px 2px 0 var(--ink)); }
 .person .bd { transform-box: view-box; transform-origin: 7px 18px; }
 
 .person.idle .bd { animation: bob 1.2s steps(2, jump-none) infinite; animation-delay: var(--d, 0s); }

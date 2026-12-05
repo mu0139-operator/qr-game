@@ -15,6 +15,27 @@ export const TEAMS = {
 };
 export const TEAM_KEYS = Object.keys(TEAMS);
 
+// 특별 역할 (각 1명). 부서 순위와 1등 시상에서는 빠지고, 게임에서 답을 내는 역할을 해요.
+export const ROLES = {
+  boss: { name: "청장님", short: "청", color: "#8E5BD0" },
+  guk:  { name: "국장님", short: "국", color: "#D08A1E" }
+};
+export const ROLE_KEYS = Object.keys(ROLES);
+export const infoOf = (k) => TEAMS[k] || ROLES[k] || null;
+export const isStaff = (p) => !!TEAMS[p?.team];
+
+// 가위바위보
+export const HANDS = {
+  scissors: { icon: "✌️", name: "가위" },
+  rock:     { icon: "✊", name: "바위" },
+  paper:    { icon: "✋", name: "보" }
+};
+export const HAND_KEYS = Object.keys(HANDS);
+export const beats = (a, b) =>
+  (a === "rock" && b === "scissors") || (a === "scissors" && b === "paper") || (a === "paper" && b === "rock");
+export const RPS_ROUNDS = 5;
+export const RPS_PICK_SEC = 10;
+
 const params = new URLSearchParams(location.search);
 const roomParam = (params.get("room") || "").trim();
 export const ROOM = roomParam && !/[.#$\[\]\/]/.test(roomParam) ? roomParam : ROOM_CODE;
@@ -130,9 +151,20 @@ const SPRITE = [
 const SW = SPRITE[0].length + 2, SH = SPRITE.length + 2;   // 테두리 1칸씩
 const shade = (hex, f) => "#" + [1, 3, 5].map((i) => Math.round(parseInt(hex.slice(i, i + 2), 16) * f).toString(16).padStart(2, "0")).join("");
 
+// 청장님·국장님 이름 위에 씌우는 픽셀 왕관
+const CROWN = (() => {
+  const g = ["Y...Y...Y", "YY.YYY.YY", "YYYYYYYYY", "YRYYBYYRY", "YYYYYYYYY"];
+  let r = "";
+  g.forEach((row, y) => [...row].forEach((c, x) => {
+    if (c !== ".") r += `<rect x="${x}" y="${y}" width="1.02" height="1.02" fill="${{ Y: "#FFC83D", R: "#E2574C", B: "#3D7DD8" }[c]}"/>`;
+  }));
+  return `<svg class="crown" viewBox="-0.6 -0.6 10.2 6.2" shape-rendering="crispEdges" aria-hidden="true"><rect x="-0.6" y="-0.6" width="10.2" height="6.2" fill="none"/>${r}</svg>`;
+})();
+
 // mode: "idle"(서 있기) · "run"(달리기) · "cheer"(골인 점프)
 export function personHtml(id, name, teamKey, mode = "idle", extra = "") {
-  const color = TEAMS[teamKey]?.color || "#888888";
+  const info = infoOf(teamKey);
+  const color = info?.color || "#888888";
   const h = hash(id);
   const pal = { H: HAIRS[(h >> 3) % HAIRS.length], S: SKINS[h % SKINS.length], E: "#1D2433", C: "#F28C8C", M: "#8A3B22", T: color, D: shade(color, 0.72) };
   const filled = (x, y) => y >= 0 && y < SPRITE.length && x >= 0 && x < SPRITE[0].length && SPRITE[y][x] !== ".";
@@ -143,9 +175,10 @@ export function personHtml(id, name, teamKey, mode = "idle", extra = "") {
     else if (filled(x - 1, y) || filled(x + 1, y) || filled(x, y - 1) || filled(x, y + 1)) fill = "#1D2433";
     if (fill) rects += `<rect x="${x + 1}" y="${y + 1}" width="1.02" height="1.02" fill="${fill}"/>`;
   }
-  const letter = esc(TEAMS[teamKey]?.short?.[0] || "");
+  const letter = esc(info?.short?.[0] || "");
+  const crown = ROLES[teamKey] ? CROWN : "";
   return `<div class="person ${mode}" data-id="${esc(id)}" ${extra}>
-    <div class="tag" style="--c:${color}">${esc(name)}</div>
+    ${crown}<div class="tag" style="--c:${color}">${esc(name)}</div>
     <svg viewBox="0 0 ${SW} ${SH}" shape-rendering="crispEdges" aria-hidden="true"><g class="bd">${rects}
       <text x="${SW / 2}" y="14.6" text-anchor="middle" font-size="4.4" font-family="Galmuri11B, Galmuri11, monospace" fill="#fff">${letter}</text>
     </g></svg></div>`;
@@ -170,5 +203,29 @@ export function computeResults(roster, players, finish, endMs) {
     };
   }).filter((t) => t.count > 0).sort((a, b) => a.avg - b.avg);
   teams.forEach((t, i) => (t.rank = i > 0 && t.avg === teams[i - 1].avg ? teams[i - 1].rank : i + 1));
-  return { winners: ranking.filter((r) => r.rank === 1), ranking: [...ranking, ...dnf], teams, endMs };
+  const staffBest = Math.min(...ranking.filter((r) => TEAMS[r.team]).map((r) => r.t));
+  const winners = ranking.filter((r) => TEAMS[r.team] && r.t === staffBest);
+  return { kind: "race", winners, ranking: [...ranking, ...dnf], teams, endMs };
+}
+
+// 가위바위보 결과: N라운드에서 이기면 N점. 부서 순위는 평균 점수가 높은 순.
+// rounds: { r1: { answer, picks: { pid: hand } }, ... }
+export function computeRpsResults(players, rounds, mode) {
+  const staff = Object.entries(players).filter(([, p]) => TEAMS[p.team]).map(([pid, p]) => ({ pid, name: p.name, team: p.team }));
+  staff.forEach((p) => {
+    p.pts = 0; p.wins = 0;
+    for (let n = 1; n <= RPS_ROUNDS; n++) {
+      const r = rounds?.[`r${n}`];
+      if (r?.answer && beats(r.picks?.[p.pid], r.answer)) { p.pts += n; p.wins++; }
+    }
+  });
+  const ranking = staff.sort((a, b) => b.pts - a.pts);
+  ranking.forEach((r, i) => (r.rank = i > 0 && r.pts === ranking[i - 1].pts ? ranking[i - 1].rank : i + 1));
+  const teams = TEAM_KEYS.map((key) => {
+    const ms = staff.filter((r) => r.team === key);
+    return { key, name: TEAMS[key].name, count: ms.length, avg: ms.length ? Math.round((ms.reduce((a, r) => a + r.pts, 0) / ms.length) * 100) / 100 : 0 };
+  }).filter((t) => t.count > 0).sort((a, b) => b.avg - a.avg);
+  teams.forEach((t, i) => (t.rank = i > 0 && t.avg === teams[i - 1].avg ? teams[i - 1].rank : i + 1));
+  const top = ranking[0]?.pts || 0;
+  return { kind: "rps", mode, winners: top > 0 ? ranking.filter((r) => r.pts === top) : [], ranking, teams };
 }
