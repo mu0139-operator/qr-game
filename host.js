@@ -1,13 +1,12 @@
 // 진행 화면 (TV·노트북에 띄우는 화면)
 import {
   db, ROOM, MOCK, TEAMS, TEAM_KEYS, RACE_M, TITLE_SUB, TITLE_MAIN,
-  personHtml, sceneSvg, fmt, esc, computeResults
+  personHtml, fmt, esc, computeResults
 } from "./common.js";
 import { ROOM_CODE } from "./firebase-config.js";
 
 const $ = (q) => document.querySelector(q);
 const app = $("#app"), controls = $("#controls"), cdEl = $("#cd");
-$("#scene").innerHTML = sceneSvg();
 
 const S = { state: { phase: "lobby" }, players: {}, race: {}, results: null };
 let viewKey = "";
@@ -59,7 +58,7 @@ function lobbyView(fresh) {
     viewKey = "lobby";
     app.innerHTML = `<div class="lobby">
       <div class="lobby-top">
-        <div class="titlebox"><span class="sub">${esc(TITLE_SUB)}</span><h1 class="main">${esc(TITLE_MAIN)}</h1>
+        <div class="titlebox"><span class="sub">${esc(TITLE_SUB)}</span><h1 class="main pxtext">${esc(TITLE_MAIN)}</h1>
           <div class="counts" id="counts"></div></div>
         <div class="qrcard"><div id="qr"></div><div class="cap">📱 QR 찍고 입장!</div></div>
       </div>
@@ -72,11 +71,12 @@ function lobbyView(fresh) {
     `<span class="count" style="--c:${TEAMS[k].color}">${TEAMS[k].name} ${ps.filter((p) => p.team === k).length}명</span>`).join("");
   const wrap = $("#crowdWrap");
   if (!ps.length) {
-    wrap.innerHTML = `<div class="empty-hint">QR을 찍고 이름을 입력하면 여기에 캐릭터가 나타나요!</div>`;
+    wrap.innerHTML = `<div class="empty-hint pxbox">QR을 찍고 이름을 입력하면 여기에 캐릭터가 나타나요!</div>`;
   } else {
     let crowd = $("#crowd");
     if (!crowd) { wrap.innerHTML = `<div class="crowd" id="crowd"></div>`; crowd = $("#crowd"); }
-    crowd.style.setProperty("--cw", ps.length <= 20 ? "76px" : ps.length <= 40 ? "60px" : "48px");
+    crowd.style.setProperty("--cw", ps.length <= 20 ? "76px" : ps.length <= 40 ? "58px" : "46px");
+    crowd.style.setProperty("--ctf", ps.length <= 20 ? "14px" : ps.length <= 40 ? "12px" : "11px");
     const have = new Set([...crowd.children].map((c) => c.dataset.id));
     const want = new Set(ps.map((p) => p.pid));
     [...crowd.children].forEach((c) => { if (!want.has(c.dataset.id)) c.remove(); });
@@ -100,8 +100,10 @@ function lobbyView(fresh) {
 }
 
 // ---------- 100M 달리기 ----------
-const START_PCT = 7, FINISH_PCT = 90;
-const xOf = (m) => START_PCT + (Math.min(m, RACE_M) / RACE_M) * (FINISH_PCT - START_PCT) + (m >= RACE_M ? 2.5 : 0);
+const START_PCT = 6, FINISH_PCT = 84;
+const xOf = (m) => START_PCT + (Math.min(m, RACE_M) / RACE_M) * (FINISH_PCT - START_PCT);
+// 골인한 사람은 결승선 뒤 공간에 순위대로 3줄로 비켜서기 (겹치지 않게)
+const finX = (rank) => FINISH_PCT + 4 + ((rank - 1) % 3) * 4;
 
 async function startRace() {
   const roster = plist().map((p) => p.pid);
@@ -119,20 +121,28 @@ function raceView() {
     <div class="race-top"><h1>🏃 100M 달리기</h1><span class="sp"></span>
       <span class="done" id="done"></span><span class="clock" id="clk">0.00</span></div>
     <div class="track" id="track" style="--s:${START_PCT}%;--f:${FINISH_PCT}%">
-      <div class="startline"></div><div class="finishline"></div>
+      <div class="finzone"></div><div class="startline"></div><div class="finishline"></div>
       ${[0, 25, 50, 75].map((m) => `<span class="meter" style="left:${xOf(m)}%">${m}m</span>`).join("")}
     </div></div>`;
   const track = $("#track");
-  const TOP = 30;   // 맨 윗줄 이름표가 잘리지 않도록 여백
-  const laneH = (track.clientHeight - TOP) / n;
-  const rw = Math.max(26, Math.min(110, laneH * 0.72));
+  const H = track.clientHeight;
+  // 레인 없이 트랙 전체에 흩어져 달리기: 인원이 많을수록 캐릭터를 작게
+  const rw = Math.min(n <= 15 ? 76 : n <= 35 ? 60 : 50, H / 5);
+  const rf = Math.max(10, Math.min(15, rw * 0.22));
   track.style.setProperty("--rw", `${rw}px`);
-  track.style.setProperty("--rf", `${Math.max(10, Math.min(17, rw * 0.22))}px`);
-  roster.forEach((pid, i) => {
+  track.style.setProperty("--rf", `${rf}px`);
+  const bodyH = rw * (18 / 14) + rf * 1.6 + 10;          // 이름표 포함 캐릭터 높이
+  const top = bodyH + 8, bottom = H - 10;
+  // 과가 섞이도록 이름 해시 순서로 세로 자리를 고르게 나눔 (+ 조금씩 흔들기)
+  const hsh = (x) => [...x].reduce((a, c) => (a * 33 + c.charCodeAt(0)) >>> 0, 5381);
+  const order = [...roster].sort((a, b) => hsh(a) - hsh(b));
+  order.forEach((pid, i) => {
     const p = S.players[pid] || { name: "?", team: "" };
+    const frac = n === 1 ? 0.5 : i / (n - 1);
+    const jitter = ((hsh(pid + "y") % 100) / 100 - 0.5) * Math.min(14, (bottom - top) / n);
+    const y = Math.round(top + frac * (bottom - top) + jitter);
     track.insertAdjacentHTML("beforeend",
-      `<div class="lane" style="top:${TOP + i * laneH}px;height:${laneH}px"><span class="lbl" style="background:${TEAMS[p.team]?.color || "#888"}"></span>
-        <div class="runner" id="r-${CSS.escape(pid)}" style="left:${xOf(0)}%">${personHtml(pid, p.name, p.team, "idle")}</div></div>`);
+      `<div class="runner" id="r-${CSS.escape(pid)}" style="left:${xOf(0)}%;top:${y}px;z-index:${10 + y}">${personHtml(pid, p.name, p.team, "idle")}</div>`);
   });
   setControls([
     { label: "로비로 (취소)", cls: "ghost", on: () => db.update("", { state: { phase: "lobby" }, race: null }) },
@@ -148,7 +158,7 @@ function tick() {
   const left = S.state.startAt - db.now();
   const sec = Math.ceil(left / 1000);
   const label = left > 0 ? String(sec) : left > -900 ? "출발!" : "";
-  if (cdEl.dataset.v !== label) { cdEl.dataset.v = label; cdEl.innerHTML = label ? `<b>${label}</b>` : ""; }
+  if (cdEl.dataset.v !== label) { cdEl.dataset.v = label; cdEl.innerHTML = label ? `<b class="pxtext">${label}</b>` : ""; }
   const el = $("#clk");
   if (el) el.textContent = fmt(Math.max(0, -left)).replace("초", "");
 }
@@ -161,12 +171,12 @@ function updateRace() {
   roster.forEach((pid) => {
     const r = document.getElementById(`r-${CSS.escape(pid)}`);
     if (!r) return;
-    const m = fin[pid] != null ? RACE_M : pos[pid] || 0;
-    r.style.left = `${xOf(m)}%`;
+    const rk = order.indexOf(pid);
+    r.style.left = rk >= 0 ? `${finX(rk + 1)}%` : `${xOf(pos[pid] || 0)}%`;
+    r.classList.toggle("fin", rk >= 0);
     const person = r.querySelector(".person");
     const mode = fin[pid] != null ? "cheer" : started ? "run" : "idle";
     if (!person.classList.contains(mode)) person.classList.remove("idle", "run", "cheer"), person.classList.add(mode);
-    const rk = order.indexOf(pid);
     let badge = r.querySelector(".rank");
     if (rk >= 0 && !badge) r.insertAdjacentHTML("beforeend", `<span class="rank">${rk + 1}</span>`);
   });
@@ -205,7 +215,7 @@ function resultView() {
   const members = R.ranking.filter((r) => topTeams.some((t) => t.key === r.team)).slice(0, 8);
   app.innerHTML = `<div class="result">
     <span class="kicker">🏃 100M 달리기 결과</span>
-    <div class="headline">1등 ${esc(winNames)}, 우승과 ${esc(teamNames)}</div>
+    <div class="headline pxtext">1등 ${esc(winNames)}, 우승과 ${esc(teamNames)}</div>
     <div class="awards">
       <div class="award first"><span class="lbl">🥇 1등</span>
         <div class="people">${w.map((x) => personHtml(x.pid, x.name, x.team, "cheer")).join("")}</div>
@@ -270,7 +280,7 @@ function startFireworks(ms = 9000) {
       const r = rockets[i];
       r.vy += r.g * dt; r.x += r.vx * dt; r.y += r.vy * dt; r.life -= dt;
       ctx.fillStyle = r.color;
-      ctx.beginPath(); ctx.arc(r.x, r.y, 3 * dpr, 0, 7); ctx.fill();
+      pxDot(r.x, r.y, 6 * dpr);
       if (r.life <= 0) { burst(r); rockets.splice(i, 1); }
     }
     for (let i = sparks.length - 1; i >= 0; i--) {
@@ -280,13 +290,18 @@ function startFireworks(ms = 9000) {
       if (p.life <= 0) { sparks.splice(i, 1); continue; }
       ctx.globalAlpha = Math.min(1, p.life / 0.6);
       ctx.fillStyle = p.color;
-      ctx.beginPath(); ctx.arc(p.x, p.y, 2.6 * dpr, 0, 7); ctx.fill();
+      pxDot(p.x, p.y, 6 * dpr);
     }
     ctx.globalAlpha = 1;
     if (now < until || rockets.length || sparks.length) fxRun = requestAnimationFrame(frame);
     else { ctx.clearRect(0, 0, W, H); fxRun = null; }
   };
   fxRun = requestAnimationFrame(frame);
+}
+
+// 픽셀 격자에 맞춘 네모 점
+function pxDot(x, y, size) {
+  ctx.fillRect(Math.round(x / size) * size, Math.round(y / size) * size, size, size);
 }
 
 function stopFireworks() {

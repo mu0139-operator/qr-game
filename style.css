@@ -1,74 +1,82 @@
-@import url("https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css");
+/* 성실납세지원국 모바일 체육대회 — 픽셀 스타일 */
+@font-face { font-family: "Galmuri11"; src: url("vendor/galmuri/Galmuri11.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "Galmuri11B"; src: url("vendor/galmuri/Galmuri11-Bold.woff2") format("woff2"); font-display: swap; }
 
 :root {
   --ink: #1D2433;
-  --muted: #5B6578;
-  --paper: #FFFDF7;
-  --gold: #F2B632;
+  --muted: #4E5870;
+  --paper: #FFF9EC;
+  --gold: #FFC83D;
   --red: #E2574C;
   --blue: #2F6FD0;
-  --track: #C8553D;
-  --line: rgba(29, 36, 51, .12);
+  --track: #2E9E6A;
+  --line: rgba(29, 36, 51, .18);
+  --px: 4px;   /* 픽셀 한 칸 */
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
 body {
-  font-family: "Pretendard", system-ui, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
-  color: var(--ink); background: #CDEEFF;
+  font-family: "Galmuri11", "Galmuri11B", monospace;
+  color: var(--ink); background: #8FD3FF;
+  -webkit-font-smoothing: none;
 }
+b, strong, h1, h2, h3, .btn, .tag { font-family: "Galmuri11B", "Galmuri11", monospace; font-weight: normal; }
 button { font: inherit; cursor: pointer; border: 0; }
-.btn {
-  background: var(--blue); color: #fff; font-weight: 800; border-radius: 14px;
-  padding: 14px 22px; font-size: 18px; box-shadow: 0 4px 0 rgba(0,0,0,.18);
+img, .pixel { image-rendering: pixelated; }
+
+/* 픽셀 상자: 각진 테두리 + 계단식 그림자 */
+.pxbox {
+  background: var(--paper); border: var(--px) solid var(--ink); border-radius: 0;
+  box-shadow: var(--px) var(--px) 0 var(--ink);
 }
-.btn:active { transform: translateY(2px); box-shadow: 0 2px 0 rgba(0,0,0,.18); }
-.btn.ghost { background: #fff; color: var(--ink); }
+.btn {
+  background: var(--blue); color: #fff; border: var(--px) solid var(--ink); border-radius: 0;
+  padding: 12px 20px; font-size: 18px; box-shadow: var(--px) var(--px) 0 var(--ink);
+  text-shadow: 2px 2px 0 rgba(0,0,0,.35);
+}
+.btn:active { transform: translate(var(--px), var(--px)); box-shadow: none; }
+.btn.ghost { background: #fff; color: var(--ink); text-shadow: none; }
 .btn.red { background: var(--red); }
-.btn.gold { background: var(--gold); color: var(--ink); }
+.btn.gold { background: var(--gold); color: var(--ink); text-shadow: none; }
 .muted { color: var(--muted); }
 
-/* ---------- 배경 ---------- */
-.scene { position: fixed; inset: 0; z-index: 0; overflow: hidden; }
-.scene-svg { width: 100%; height: 100%; display: block; }
-.bunt { animation: sway 3s ease-in-out infinite alternate; transform-origin: 800px 0; }
-@keyframes sway { from { transform: rotate(-.4deg); } to { transform: rotate(.4deg); } }
-.sun { animation: pulse 4s ease-in-out infinite alternate; transform-origin: 1430px 120px; }
-@keyframes pulse { to { transform: scale(1.06); } }
+/* 계단식(픽셀) 글자 테두리 */
+.pxtext {
+  color: #fff;
+  text-shadow:
+    3px 0 0 var(--ink), -3px 0 0 var(--ink), 0 3px 0 var(--ink), 0 -3px 0 var(--ink),
+    3px 3px 0 var(--ink), -3px 3px 0 var(--ink), 3px -3px 0 var(--ink), -3px -3px 0 var(--ink),
+    6px 6px 0 var(--ink), 3px 6px 0 var(--ink), 6px 3px 0 var(--ink);
+}
 
-/* ---------- 캐릭터 ---------- */
+/* ---------- 배경 그림 ---------- */
+.scene { position: fixed; inset: 0; z-index: 0; overflow: hidden;
+  background: url("assets/bg-sports.png") center bottom / cover no-repeat; image-rendering: pixelated; }
+
+/* ---------- 픽셀 캐릭터 ---------- */
 .person { position: relative; width: var(--pw, 64px); display: flex; flex-direction: column; align-items: center; }
-.person svg { width: 100%; height: auto; display: block; overflow: visible; filter: drop-shadow(0 3px 2px rgba(0,0,0,.25)); }
+.person svg { width: 100%; height: auto; display: block; overflow: visible; }
 .person .tag {
-  background: #fff; border: 2px solid var(--c); color: var(--ink); font-weight: 800;
-  font-size: var(--tf, 14px); line-height: 1.2; padding: 2px 8px; border-radius: 999px;
-  white-space: nowrap; margin-bottom: 2px; box-shadow: 0 2px 0 rgba(0,0,0,.12);
+  background: #fff; border: 3px solid var(--ink); border-bottom-color: var(--c); color: var(--ink);
+  font-size: var(--tf, 14px); line-height: 1.25; padding: 1px 6px; border-radius: 0;
+  white-space: nowrap; margin-bottom: 3px; box-shadow: 3px 3px 0 var(--c);
 }
-.person .bd { transform-box: view-box; transform-origin: 30px 80px; }
+.person .bd { transform-box: view-box; transform-origin: 7px 18px; }
 
-.person.idle .bd { animation: bob 1.6s ease-in-out infinite; animation-delay: var(--d, 0s); }
-@keyframes bob { 50% { transform: translateY(-3px) scaleY(1.02); } }
+.person.idle .bd { animation: bob 1.2s steps(2, jump-none) infinite; animation-delay: var(--d, 0s); }
+@keyframes bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-1px); } }
 
-.person.run .bd { animation: hop .3s ease-in-out infinite; }
-@keyframes hop {
-  0%, 100% { transform: rotate(10deg) translateY(0) scale(1.04, .96); }
-  50% { transform: rotate(10deg) translateY(-9px) scale(.97, 1.03); }
-}
+.person.run .bd { animation: hop .28s steps(2, jump-none) infinite alternate; }
+@keyframes hop { 0% { transform: translateY(0) rotate(0); } 100% { transform: translateY(-2px) rotate(8deg); } }
 
-.person.cheer .bd { animation: jump .7s ease-in-out infinite; }
-@keyframes jump {
-  0%, 100% { transform: translateY(0) scale(1.05, .95); }
-  40% { transform: translateY(-14px) rotate(-6deg); }
-  60% { transform: translateY(-14px) rotate(6deg); }
-}
+.person.cheer .bd { animation: jump .8s steps(4, jump-none) infinite; }
+@keyframes jump { 0%, 50%, 100% { transform: translateY(0); } 25% { transform: translateY(-3px) rotate(-6deg); } 75% { transform: translateY(-3px) rotate(6deg); } }
 
 /* ---------- 타이틀 ---------- */
 .titlebox { text-align: center; }
 .titlebox .sub {
-  display: inline-block; background: var(--blue); color: #fff; font-weight: 900;
-  padding: 6px 18px; border-radius: 999px; letter-spacing: .08em;
+  display: inline-block; background: var(--blue); color: #fff;
+  padding: 6px 16px; border: var(--px) solid var(--ink); box-shadow: var(--px) var(--px) 0 var(--ink);
+  font-family: "Galmuri11B", monospace; letter-spacing: .06em;
 }
-.titlebox .main {
-  font-weight: 900; letter-spacing: -.02em; line-height: 1.05; margin: 8px 0 0;
-  color: #fff; -webkit-text-stroke: 2px var(--ink); paint-order: stroke fill;
-  text-shadow: 0 5px 0 var(--ink), 0 8px 16px rgba(0,0,0,.25);
-}
+.titlebox .main { font-family: "Galmuri11B", monospace; font-weight: normal; line-height: 1.15; margin: 14px 0 0; }

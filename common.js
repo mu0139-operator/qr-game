@@ -107,68 +107,48 @@ const hash = (s) => [...String(s)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >
 const SKINS = ["#F6CBA3", "#EDB98A", "#F3D2B6", "#D9A27A"];
 const HAIRS = ["#2B2420", "#4A3426", "#1E1E2A", "#6B4A2F"];
 
-// 머리 + 몸통만 있는 단순한 캐릭터
-// mode: "idle"(서 있기) · "run"(달리기: 앞으로 기울어 통통 튐) · "cheer"(골인: 점프)
+// ---------- 픽셀 캐릭터 (머리 + 몸통) ----------
+// H 머리카락 · S 피부 · E 눈 · C 볼 · M 입 · T 과 색 몸통 · D 몸통 그림자. 테두리는 자동으로 그려요.
+const SPRITE = [
+  "....HHHH....",
+  "..HHHHHHHH..",
+  ".HHHHHHHHHH.",
+  ".HSSSSSSSSH.",
+  ".SSESSSSESS.",
+  ".SSESSSSESS.",
+  ".SCSSMMSSCS.",
+  "..SSSSSSSS..",
+  "...TTTTTT...",
+  "..TTTTTTTT..",
+  ".TTTTTTTTTT.",
+  ".TTTTTTTTTT.",
+  ".TTTTTTTTTT.",
+  ".TTTTTTTTTT.",
+  ".DTTTTTTTTD.",
+  "..DDDDDDDD.."
+];
+const SW = SPRITE[0].length + 2, SH = SPRITE.length + 2;   // 테두리 1칸씩
+const shade = (hex, f) => "#" + [1, 3, 5].map((i) => Math.round(parseInt(hex.slice(i, i + 2), 16) * f).toString(16).padStart(2, "0")).join("");
+
+// mode: "idle"(서 있기) · "run"(달리기) · "cheer"(골인 점프)
 export function personHtml(id, name, teamKey, mode = "idle", extra = "") {
-  const color = TEAMS[teamKey]?.color || "#888";
+  const color = TEAMS[teamKey]?.color || "#888888";
   const h = hash(id);
-  const skin = SKINS[h % SKINS.length], hair = HAIRS[(h >> 3) % HAIRS.length];
+  const pal = { H: HAIRS[(h >> 3) % HAIRS.length], S: SKINS[h % SKINS.length], E: "#1D2433", C: "#F28C8C", M: "#8A3B22", T: color, D: shade(color, 0.72) };
+  const filled = (x, y) => y >= 0 && y < SPRITE.length && x >= 0 && x < SPRITE[0].length && SPRITE[y][x] !== ".";
+  let rects = "";
+  for (let y = -1; y <= SPRITE.length; y++) for (let x = -1; x <= SPRITE[0].length; x++) {
+    let fill = null;
+    if (filled(x, y)) fill = pal[SPRITE[y][x]];
+    else if (filled(x - 1, y) || filled(x + 1, y) || filled(x, y - 1) || filled(x, y + 1)) fill = "#1D2433";
+    if (fill) rects += `<rect x="${x + 1}" y="${y + 1}" width="1.02" height="1.02" fill="${fill}"/>`;
+  }
+  const letter = esc(TEAMS[teamKey]?.short?.[0] || "");
   return `<div class="person ${mode}" data-id="${esc(id)}" ${extra}>
     <div class="tag" style="--c:${color}">${esc(name)}</div>
-    <svg viewBox="0 0 60 84" aria-hidden="true"><g class="bd">
-      <rect x="12" y="38" width="36" height="42" rx="16" fill="${color}"/>
-      <text x="30" y="66" text-anchor="middle" font-size="15" font-weight="900" fill="#fff">${esc(TEAMS[teamKey]?.short?.[0] || "")}</text>
-      <circle cx="30" cy="22" r="17" fill="${skin}"/>
-      <path d="M13 21 a17 17 0 0 1 34 0 q-8 -7 -17 -5 q-9 -2 -17 5z" fill="${hair}"/>
-      <circle cx="24" cy="24" r="2.2" fill="#222"/><circle cx="36" cy="24" r="2.2" fill="#222"/>
-      <circle cx="20" cy="30" r="2.6" fill="#F49A8C" opacity=".6"/><circle cx="40" cy="30" r="2.6" fill="#F49A8C" opacity=".6"/>
-      <path d="M26 31 q4 3.4 8 0" stroke="#8A3B22" stroke-width="2" fill="none" stroke-linecap="round"/>
+    <svg viewBox="0 0 ${SW} ${SH}" shape-rendering="crispEdges" aria-hidden="true"><g class="bd">${rects}
+      <text x="${SW / 2}" y="14.6" text-anchor="middle" font-size="4.4" font-family="Galmuri11B, Galmuri11, monospace" fill="#fff">${letter}</text>
     </g></svg></div>`;
-}
-
-// ---------- 체육대회 배경 (하늘 · 만국기 · 본부석 천막 · 관중석 · 운동장 트랙) ----------
-export function sceneSvg() {
-  const flagColors = ["#E2574C", "#F2B632", "#1FA38A", "#3D7DD8", "#8E5BD0", "#F28A3C", "#ffffff"];
-  const bunting = (y0, sag, phase) => {
-    let s = `<path d="M-20 ${y0} Q800 ${y0 + sag} 1620 ${y0}" stroke="#555" stroke-width="2" fill="none"/>`;
-    for (let i = 0; i < 34; i++) {
-      const x = -10 + i * 49, t = (x + 20) / 1640;
-      const y = (1 - t) * (1 - t) * y0 + 2 * (1 - t) * t * (y0 + sag) + t * t * y0;
-      s += `<path d="M${x} ${y} L${x + 34} ${y + 1} L${x + 17} ${y + 34}z" fill="${flagColors[(i + phase) % flagColors.length]}" stroke="rgba(0,0,0,.12)"/>`;
-    }
-    return s;
-  };
-  let crowd = "";
-  for (let r = 0; r < 4; r++) for (let i = 0; i < 46; i++) {
-    const x = 70 + i * 31 + (r % 2) * 15, y = 372 + r * 34;
-    crowd += `<circle cx="${x}" cy="${y}" r="9" fill="${flagColors[(i * 7 + r * 3) % 6]}" opacity=".85"/><circle cx="${x}" cy="${y - 13}" r="7" fill="${SKINS[(i + r) % 4]}"/>`;
-  }
-  let lanes = "";
-  for (let i = 0; i <= 6; i++) lanes += `<line x1="0" y1="${690 + i * 35}" x2="1600" y2="${690 + i * 35}" stroke="#fff" stroke-width="3" opacity=".85"/>`;
-  return `<svg class="scene-svg" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-    <defs>
-      <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5DB9F2"/><stop offset="1" stop-color="#CDEEFF"/></linearGradient>
-      <linearGradient id="grass" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7ACB5A"/><stop offset="1" stop-color="#4FA83A"/></linearGradient>
-      <pattern id="stripe" width="60" height="10" patternUnits="userSpaceOnUse"><rect width="30" height="10" fill="#fff"/><rect x="30" width="30" height="10" fill="#2F6FD0"/></pattern>
-    </defs>
-    <rect width="1600" height="900" fill="url(#sky)"/>
-    <g class="sun"><circle cx="1430" cy="120" r="62" fill="#FFD84A"/><circle cx="1430" cy="120" r="92" fill="#FFD84A" opacity=".25"/></g>
-    <g fill="#fff" opacity=".95"><ellipse cx="260" cy="150" rx="90" ry="30"/><ellipse cx="320" cy="130" rx="60" ry="32"/><ellipse cx="980" cy="95" rx="80" ry="26"/><ellipse cx="1030" cy="80" rx="50" ry="26"/></g>
-    <path d="M0 360 Q200 290 420 340 T860 330 T1300 320 T1600 340 V420 H0z" fill="#8FCF7A"/>
-    <rect x="40" y="350" width="1520" height="160" rx="8" fill="#B9BEC7"/>
-    ${[0, 1, 2, 3].map((r) => `<rect x="40" y="${380 + r * 34}" width="1520" height="6" fill="#9AA0AA"/>`).join("")}
-    ${crowd}
-    <g transform="translate(560 250)">
-      <rect x="10" y="60" width="8" height="200" fill="#999"/><rect x="462" y="60" width="8" height="200" fill="#999"/>
-      <path d="M-20 70 L40 10 H440 L500 70z" fill="url(#stripe)"/>
-      <rect x="-20" y="66" width="520" height="34" fill="#fff" stroke="#2F6FD0" stroke-width="3"/>
-      <text x="240" y="92" text-anchor="middle" font-size="24" font-weight="900" fill="#2F6FD0">본 부 석</text>
-    </g>
-    <g class="bunt">${bunting(40, 70, 0)}${bunting(150, 60, 3)}</g>
-    <rect y="510" width="1600" height="390" fill="url(#grass)"/>
-    <rect y="680" width="1600" height="220" fill="#C8553D"/>
-    ${lanes}
-  </svg>`;
 }
 
 // ---------- 결과 계산 ----------
