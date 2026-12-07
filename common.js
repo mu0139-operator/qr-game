@@ -85,20 +85,27 @@ export function scoreChoice(game, mode, n, ans, pick) {
 }
 
 // 10초 맞히기 한 라운드: 청장님 목표에 가장 가까운 직원 +5, 국장님 목표에 가장 가까운 직원 +3
+// (동점자 전원 인정 · 청장님/국장님 목표 동시 근접 시 점수 합산)
 export function sec10RoundPts(round, staffIds) {
   const pts = {}, best = {};
   ["boss", "guk"].forEach((role) => {
-    const target = round?.target?.[role];
+    const rawTarget = round?.target?.[role];
+    const target = typeof rawTarget === "number" && Number.isFinite(rawTarget) ? rawTarget : null;
     if (target == null) return;
     let min = Infinity, who = [];
-    staffIds.forEach((pid) => {
+    (staffIds || []).forEach((pid) => {
       const t = round?.press?.[pid];
-      if (t == null) return;
+      if (typeof t !== "number" || !Number.isFinite(t) || t < 0) return;
       const d = Math.abs(t / 1000 - target);
-      if (d < min - 1e-9) { min = d; who = [pid]; } else if (Math.abs(d - min) < 1e-9) who.push(pid);
+      if (d < min - 1e-9) {
+        min = d;
+        who = [pid];
+      } else if (Math.abs(d - min) <= 1e-9) {
+        who.push(pid);
+      }
     });
     who.forEach((pid) => (pts[pid] = (pts[pid] || 0) + SEC10.pts[role]));
-    best[role] = { who, diff: min };
+    best[role] = { who, diff: Number.isFinite(min) ? min : null };
   });
   return { pts, best };
 }
