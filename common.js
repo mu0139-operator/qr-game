@@ -3,24 +3,50 @@
 // 주소 끝에 ?mock 을 붙이면 Firebase 없이 이 브라우저 안에서만 동작하는 테스트 모드가 됩니다.
 import { firebaseConfig, ROOM_CODE } from "./firebase-config.js";
 
-export const TITLE_SUB = "성실납세지원국";
+// ---------- 버전 설정 ----------
+// 주소에 ?v=beopin 을 붙이면 법인세과 버전(법인1~4팀 · 과장님)으로 바뀌어요. 없으면 성실납세지원국 버전.
+// 팀 이름·색, 역할, 방 코드는 여기서 바꾸면 모든 화면에 반영돼요.
+const params = new URLSearchParams(location.search);
+const VARIANTS = {
+  default: {
+    sub: "성실납세지원국", room: ROOM_CODE,
+    teams: {
+      bugas:  { name: "부가가치세과", short: "부가", color: "#1FA38A" },
+      beopin: { name: "법인세과",     short: "법인", color: "#E2574C" },
+      somok:  { name: "소득재산세과", short: "소득재산", color: "#3D7DD8" }
+    },
+    // 특별 역할 (각 1명). 부서 순위와 1등 시상에서는 빠지고, 게임에서 답을 내는 역할을 해요.
+    roles: {
+      boss: { name: "청장님", short: "청", color: "#8E5BD0", pts: 5 },
+      guk:  { name: "국장님", short: "국", color: "#D08A1E", pts: 3 }
+    }
+  },
+  beopin: {
+    sub: "법인세과", room: "BEOPIN26",
+    teams: {
+      t1: { name: "법인1팀", short: "1팀", color: "#E2574C" },
+      t2: { name: "법인2팀", short: "2팀", color: "#1FA38A" },
+      t3: { name: "법인3팀", short: "3팀", color: "#3D7DD8" },
+      t4: { name: "법인4팀", short: "4팀", color: "#F28A3C" }
+    },
+    roles: {
+      boss: { name: "과장님", short: "과", color: "#8E5BD0", pts: 5 }
+    }
+  }
+};
+export const VARIANT = VARIANTS[params.get("v")] ? params.get("v") : "default";
+const CFG = VARIANTS[VARIANT];
+
+export const TITLE_SUB = CFG.sub;
 export const TITLE_MAIN = "모바일 체육대회";
 export const RACE_M = 100;               // 100번 누르면 100m = 결승
 
-// 부서(과). 이름·색은 여기서 바꾸면 모든 화면에 반영돼요.
-export const TEAMS = {
-  bugas:  { name: "부가가치세과", short: "부가", color: "#1FA38A" },
-  beopin: { name: "법인세과",     short: "법인", color: "#E2574C" },
-  somok:  { name: "소득재산세과", short: "소득재산", color: "#3D7DD8" }
-};
+export const TEAMS = CFG.teams;
 export const TEAM_KEYS = Object.keys(TEAMS);
-
-// 특별 역할 (각 1명). 부서 순위와 1등 시상에서는 빠지고, 게임에서 답을 내는 역할을 해요.
-export const ROLES = {
-  boss: { name: "청장님", short: "청", color: "#8E5BD0" },
-  guk:  { name: "국장님", short: "국", color: "#D08A1E" }
-};
+export const TEAM_WORD = VARIANT === "beopin" ? "팀" : "과";   // 화면 문구용: "우승과" / "우승팀"
+export const ROLES = CFG.roles;
 export const ROLE_KEYS = Object.keys(ROLES);
+export const ROLE_LABEL = ROLE_KEYS.map((k) => ROLES[k].name).join("·");   // "청장님·국장님" / "과장님"
 export const infoOf = (k) => TEAMS[k] || ROLES[k] || null;
 export const isStaff = (p) => !!TEAMS[p?.team];
 
@@ -43,8 +69,10 @@ export const NUNCHI_QS = [
   { q: "중국집에서 고를 메뉴는?", opts: ["짜장면", "짬뽕"] },
   { q: "영화는 어디서 볼까요?", opts: ["영화관", "집에서"] }
 ];
-export const NUNCHI_PTS = { boss: 5, guk: 3 };
-export const SEC10 = { rounds: 3, min: 10, max: 20, limit: 30, pts: { boss: 5, guk: 3 } };
+export const NUNCHI_PTS = Object.fromEntries(ROLE_KEYS.map((k) => [k, ROLES[k].pts]));
+export const SEC10 = { rounds: 3, min: 10, max: 20, limit: 30, pts: NUNCHI_PTS };
+// "청장님과 같으면 5점 · 국장님과 같으면 3점" 같은 안내 문구
+export const rolePtsText = (verb, wrap = (x) => x) => ROLE_KEYS.map((k) => `${ROLES[k].name}${verb} ${wrap(`${ROLES[k].pts}점`)}`).join(" · ");
 
 // 라운드형 게임 (청장님·국장님이 답을 내고 직원이 맞힘)
 export const GAMES = {
@@ -62,8 +90,8 @@ export const gameTitle = (game, mode) => (game === "rps" ? `${ROLES[mode]?.name 
 // 그 라운드에 답을 내는 사람: 가위바위보는 고른 쪽, 홀짝·컵은 홀수 라운드 청장님/짝수 라운드 국장님, 눈치는 두 분 모두
 export function answerersOf(game, mode, n) {
   if (game === "rps") return [mode];
-  if (game === "nunchi") return ["boss", "guk"];
-  return [n % 2 === 1 ? "boss" : "guk"];
+  if (game === "nunchi") return [...ROLE_KEYS];
+  return [ROLE_KEYS[(n - 1) % ROLE_KEYS.length]];   // 역할이 둘이면 번갈아, 하나면 매번 같은 분
 }
 
 // 보기 목록
@@ -79,7 +107,7 @@ export function optionsOf(game, n) {
 export function scoreChoice(game, mode, n, ans, pick) {
   if (!pick || !ans) return 0;
   if (game === "rps") return beats(pick, ans[mode]) ? n : 0;
-  if (game === "nunchi") return (pick === ans.boss ? NUNCHI_PTS.boss : 0) + (pick === ans.guk ? NUNCHI_PTS.guk : 0);
+  if (game === "nunchi") return ROLE_KEYS.reduce((a, k) => a + (pick === ans[k] ? NUNCHI_PTS[k] : 0), 0);
   const who = answerersOf(game, mode, n)[0];
   return pick === ans[who] ? n : 0;
 }
@@ -88,7 +116,7 @@ export function scoreChoice(game, mode, n, ans, pick) {
 // (동점자 전원 인정 · 청장님/국장님 목표 동시 근접 시 점수 합산)
 export function sec10RoundPts(round, staffIds) {
   const pts = {}, best = {};
-  ["boss", "guk"].forEach((role) => {
+  ROLE_KEYS.forEach((role) => {
     const rawTarget = round?.target?.[role];
     const target = typeof rawTarget === "number" && Number.isFinite(rawTarget) ? rawTarget : null;
     if (target == null) return;
@@ -110,9 +138,8 @@ export function sec10RoundPts(round, staffIds) {
   return { pts, best };
 }
 
-const params = new URLSearchParams(location.search);
 const roomParam = (params.get("room") || "").trim();
-export const ROOM = roomParam && !/[.#$\[\]\/]/.test(roomParam) ? roomParam : ROOM_CODE;
+export const ROOM = roomParam && !/[.#$\[\]\/]/.test(roomParam) ? roomParam : CFG.room;
 export const MOCK = params.has("mock");
 
 // ---------- 데이터 저장소 (Firebase 또는 테스트용 mock) ----------

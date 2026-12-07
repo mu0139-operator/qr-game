@@ -3,7 +3,8 @@ import {
   db, ROOM, MOCK, TEAMS, TEAM_KEYS, ROLES, ROLE_KEYS, RACE_M, TITLE_SUB, TITLE_MAIN,
   GAMES, CHOICE_GAMES, NUNCHI_QS, NUNCHI_PTS, SEC10, gameTitle, answerersOf, optionsOf, scoreChoice, sec10RoundPts,
   HANDS, beats, infoOf, personHtml, cupHtml, fmt, esc, computeResults, computeGameResults,
-  historyKey, historyEntry, computeOverall, RANK_PTS, titleHtml, computeSurvival, ROBOT, HAND_KEYS
+  historyKey, historyEntry, computeOverall, RANK_PTS, titleHtml, computeSurvival, ROBOT, HAND_KEYS,
+  VARIANT, ROLE_LABEL, TEAM_WORD, rolePtsText
 } from "./common.js";
 import { ROOM_CODE } from "./firebase-config.js";
 import { sfx, isMuted, setMuted, bgm } from "./sound.js";
@@ -93,6 +94,7 @@ function joinUrl() {
   const u = new URL("index.html", location.href);
   u.search = "";
   if (ROOM !== ROOM_CODE) u.searchParams.set("room", ROOM);
+  if (VARIANT !== "default") u.searchParams.set("v", VARIANT);
   if (MOCK) u.searchParams.set("mock", "");
   return u.toString();
 }
@@ -135,23 +137,7 @@ function lobbyView(fresh) {
       } else crowd.insertAdjacentHTML("beforeend", html);
     });
   }
-  const off = !ps.length;
-  setControls([
-    { label: resetArmed ? "한 번 더 누르면 모두 내보내요" : "참가자 초기화", cls: resetArmed ? "ghost red" : "ghost", on: () => {
-      if (!resetArmed) { resetArmed = true; setControls(lobbyControls(ps)); return; }
-      resetArmed = false;
-      db.update("", { players: null, race: null, game: null, results: null, history: null, state: { phase: "lobby" } });
-    } },
-    { label: "🏃 100M 달리기", cls: "gold", disabled: off, on: startRace },
-    { label: "✊ 청장님을 이겨라", disabled: off, on: () => startGame("rps", "boss") },
-    { label: "✋ 국장님을 이겨라", disabled: off, on: () => startGame("rps", "guk") },
-    { label: "⚪ 홀짝 맞히기", disabled: off, on: () => startGame("oddeven") },
-    { label: "🥤 컵 아래 숨기기", disabled: off, on: () => startGame("cup") },
-    { label: "👀 눈치 게임", disabled: off, on: () => startGame("nunchi") },
-    { label: "⏱️ 10초 맞히기", disabled: off, on: () => startGame("sec10") },
-    { label: "🤖 가위바위보 서바이벌 (개인전)", cls: "gold", disabled: off, on: () => startGame("rpss") },
-    { label: `🏆 종합 결과 발표 (${Object.keys(S.history || {}).length}게임)`, cls: "red", disabled: !Object.keys(S.history || {}).length, on: () => db.update("", { state: { phase: "overall", id: String(Date.now()) } }) }
-  ]);
+  setControls(lobbyControls(ps));
   // 종합 점수 현황 (로비 상단)
   const ov = computeOverall(S.history);
   const sb = $("#scoreboard");
@@ -168,8 +154,7 @@ function lobbyControls(ps) {
       db.update("", { players: null, race: null, game: null, results: null, history: null, state: { phase: "lobby" } });
     } },
     { label: "🏃 100M 달리기", cls: "gold", disabled: off, on: startRace },
-    { label: "✊ 청장님을 이겨라", disabled: off, on: () => startGame("rps", "boss") },
-    { label: "✋ 국장님을 이겨라", disabled: off, on: () => startGame("rps", "guk") },
+    ...ROLE_KEYS.map((k, i) => ({ label: `${i ? "✋" : "✊"} ${ROLES[k].name}을 이겨라`, disabled: off, on: () => startGame("rps", k) })),
     { label: "⚪ 홀짝 맞히기", disabled: off, on: () => startGame("oddeven") },
     { label: "🥤 컵 아래 숨기기", disabled: off, on: () => startGame("cup") },
     { label: "👀 눈치 게임", disabled: off, on: () => startGame("nunchi") },
@@ -350,7 +335,7 @@ function promptOf(game, mode, n) {
   if (game === "rps") return { big: `${who}을 이겨라!`, sub: `이기면 <b>${n}점</b>` };
   if (game === "oddeven") return { big: `${who}의 선택은 홀? 짝?`, sub: `맞히면 <b>${n}점</b>` };
   if (game === "cup") return { big: `${who}이 숨긴 공은 몇 번 컵?`, sub: `맞히면 <b>${n}점</b>` };
-  return { big: `Q${n}. ${NUNCHI_QS[n - 1]?.q || ""}`, sub: `청장님과 같으면 <b>${NUNCHI_PTS.boss}점</b> · 국장님과 같으면 <b>${NUNCHI_PTS.guk}점</b>` };
+  return { big: `Q${n}. ${NUNCHI_QS[n - 1]?.q || ""}`, sub: rolePtsText("과 같으면", (x) => `<b>${x}</b>`) };
 }
 
 function choicePickView() {
@@ -398,7 +383,7 @@ async function revealRound() {
   revealing = k;
   const up = { state: { ...st, step: "reveal" } };
   const rd = R_();
-  // 청장님·국장님이 안 고르셨으면 컴퓨터가 대신 (눈치 게임은 답 없음 처리)
+  // 답을 낼 분이 안 고르셨으면 컴퓨터가 대신 (눈치 게임은 답 없음 처리)
   if (st.game !== "nunchi") {
     answerersOf(st.game, st.mode, st.round).forEach((r) => {
       if (!rd.ans?.[r]) {
@@ -431,7 +416,7 @@ function choiceRevealView() {
       cls = beats(o.key, a) ? "win" : beats(a, o.key) ? "lose" : "draw";
       label = cls === "win" ? `이김 +${n}점` : cls === "lose" ? "짐" : "비김";
     } else if (game === "nunchi") {
-      const tags = [o.key === ans.boss ? `청장님 +${NUNCHI_PTS.boss}` : "", o.key === ans.guk ? `국장님 +${NUNCHI_PTS.guk}` : ""].filter(Boolean);
+      const tags = ROLE_KEYS.filter((k) => o.key === ans[k]).map((k) => `${ROLES[k].name} +${NUNCHI_PTS[k]}`);
       cls = pts > 0 ? "win" : "lose"; label = tags.length ? tags.join(" · ") : "0점";
     } else { cls = pts > 0 ? "win" : "lose"; label = pts > 0 ? `정답 +${pts}점` : "땡"; }
     const isAnswerCup = game === "cup" && roles.some((r) => ans[r] === o.key);
@@ -460,27 +445,27 @@ function secSetupView() {
   const st = S.state;
   app.innerHTML = `<div class="rps">${header()}
     <div class="rps-body">
-      <div class="rps-boss two">${["boss", "guk"].map((r) => { const h = roleHolder(r);
+      <div class="rps-boss ${ROLE_KEYS.length > 1 ? "two" : ""}">${ROLE_KEYS.map((r) => { const h = roleHolder(r);
         return `<div class="ans-who">${h ? personHtml(h.pid, h.name, h.team, "idle") : `<div class="pxbox" style="padding:12px">${roleName(r)} 미입장<br><span class="muted">시작하면 컴퓨터가 정해요</span></div>`}
           <p class="rps-status pxbox" id="ans-${r}"></p></div>`; }).join("")}</div>
       <div class="rps-info">
         <p class="pxtext rps-big">⏱️ 10초 맞히기</p>
-        <p class="pxbox rps-pts">청장님·국장님이 <b>${SEC10.min}~${SEC10.max}초</b> 사이 비밀 목표 시간을 정해요</p>
-        <p class="pxbox rps-cnt">시계 없이 감으로 누르세요!<br>청장님 목표에 가장 가까우면 <b>${SEC10.pts.boss}점</b> · 국장님 목표는 <b>${SEC10.pts.guk}점</b></p>
+        <p class="pxbox rps-pts">${ROLE_LABEL}이 <b>${SEC10.min}~${SEC10.max}초</b> 사이 비밀 목표 시간을 정해요</p>
+        <p class="pxbox rps-cnt">시계 없이 감으로 누르세요!<br>${rolePtsText(" 목표에 가장 가까우면", (x) => `<b>${x}</b>`)}</p>
       </div></div></div>`;
   setControls([
     { label: "로비로 (중단)", cls: "ghost", on: () => db.update("", { state: { phase: "lobby" } }) },
     { label: "⏱️ 시작!", cls: "gold", on: startSecRun }
   ]);
   sfx.start();
-  const update = () => ["boss", "guk"].forEach((r) => { const el = $(`#ans-${r}`); if (el) el.textContent = R_().target?.[r] != null ? `${roleName(r)} 목표 결정 ✅` : `${roleName(r)} 정하는 중…`; });
+  const update = () => ROLE_KEYS.forEach((r) => { const el = $(`#ans-${r}`); if (el) el.textContent = R_().target?.[r] != null ? `${roleName(r)} 목표 결정 ✅` : `${roleName(r)} 정하는 중…`; });
   update();
   return { update };
 }
 
 async function startSecRun() {
   const st = S.state, up = {};
-  ["boss", "guk"].forEach((r) => {
+  ROLE_KEYS.forEach((r) => {
     if (R_().target?.[r] == null) {
       up[`game/rounds/r${st.round}/target/${r}`] = SEC10.min + Math.round(Math.random() * (SEC10.max - SEC10.min) * 2) / 2;
       up[`game/rounds/r${st.round}/auto/${r}`] = true;
@@ -533,7 +518,7 @@ function secRevealView() {
   const name = (pid) => S.players[pid]?.name || "?";
   const marks = staff.filter((p) => rd.press?.[p.pid] != null).map((p) => {
     const sec = rd.press[p.pid] / 1000;
-    const win = best.boss?.who.includes(p.pid) || best.guk?.who.includes(p.pid);
+    const win = ROLE_KEYS.some((k) => best[k]?.who.includes(p.pid));
     return `<i class="dot ${win ? "win" : ""}" title="${esc(p.name)}" style="left:${pct(sec)}%;background:${TEAMS[p.team].color}"></i>`;
   }).join("");
   const line = (r) => rd.target?.[r] != null ? `<div class="tline ${r}" style="left:${pct(rd.target[r])}%"><span>${roleName(r)} ${rd.target[r]}초</span></div>` : "";
@@ -551,8 +536,8 @@ function secRevealView() {
   app.innerHTML = `<div class="rps">${header(" 결과")}
     <div class="rps-reveal pending" id="rv">
       <div class="timeline pxbox"><div class="tl-bar">${[0, 5, 10, 15, 20, 25, 30].map((s) => `<span class="tick" style="left:${pct(s)}%">${s}초</span>`).join("")}
-        ${line("boss")}${line("guk")}${marks}</div></div>
-      <div class="rps-cols" style="grid-template-columns:1fr 1fr">${winBox("boss")}${winBox("guk")}</div>
+        ${ROLE_KEYS.map(line).join("")}${marks}</div></div>
+      <div class="rps-cols" style="grid-template-columns:repeat(${ROLE_KEYS.length},1fr)">${ROLE_KEYS.map(winBox).join("")}</div>
     </div></div>`;
   sfx.drumroll(1.1);
   setTimeout(() => { $("#rv")?.classList.remove("pending"); sfx.reveal(); }, 1150);
@@ -698,19 +683,19 @@ function resultView() {
   const members = R.ranking.filter((r) => topTeams.some((t) => t.key === r.team)).slice(0, 8);
   app.innerHTML = `<div class="result">
     <span class="kicker">🏃 100M 달리기 결과</span>
-    <div class="headline pxtext">1등 ${esc(winNames)}, 우승과 ${esc(teamNames)}</div>
+    <div class="headline pxtext">1등 ${esc(winNames)}, 우승${TEAM_WORD} ${esc(teamNames)}</div>
     <div class="awards">
       <div class="award first"><span class="lbl">🥇 1등</span>
         <div class="people">${w.map((x) => personHtml(x.pid, x.name, x.team, "cheer")).join("")}</div>
         <div class="nm">${esc(winNames)}</div>
         <div class="sb">${esc(w.map((x) => infoOf(x.team)?.name || "").join(", "))} · ${fmt(w[0]?.t)}</div></div>
-      <div class="award"><span class="lbl">🏆 우승과</span>
+      <div class="award"><span class="lbl">🏆 우승${TEAM_WORD}</span>
         <div class="people">${members.map((x) => personHtml(x.pid, x.name, x.team, "cheer")).join("")}</div>
         <div class="nm">${esc(teamNames)}</div>
         <div class="sb">통과 시간 평균 ${fmt(top?.avg)} · ${top?.count || 0}명</div></div>
     </div>
     <div class="tables">
-      <div class="tbl"><h3>부서 순위 (통과 시간 평균, 짧을수록 1위)</h3>
+      <div class="tbl"><h3>${TEAM_WORD === "팀" ? "팀" : "부서"} 순위 (통과 시간 평균, 짧을수록 1위)</h3>
         ${(R.teams || []).map((t) => `<div class="r"><span>${t.rank}위</span><span>${esc(t.name)} <span class="muted">(${t.count}명)</span></span><b>${fmt(t.avg)}</b></div>`).join("")}</div>
       <div class="tbl"><h3>개인 기록 TOP 10</h3>
         ${R.ranking.slice(0, 10).map((r) => `<div class="r"><span>${r.rank ? r.rank + "등" : "-"}</span><span>${esc(r.name)} <span class="muted">${esc(infoOf(r.team)?.name || "")}</span></span><b>${r.t != null ? fmt(r.t) : "미완주"}</b></div>`).join("")}</div>
@@ -737,7 +722,7 @@ function teamResultView(R) {
   };
   app.innerHTML = `<div class="result team-result">
     <span class="kicker">${GAMES[R.game]?.icon || ""} ${esc(R.title || "")} 결과 · 단체전</span>
-    <div class="headline pxtext">우승과 ${esc(firsts)}</div>
+    <div class="headline pxtext">우승${TEAM_WORD} ${esc(firsts)}</div>
     <div class="podium">${slot(teams[1])}${slot(teams[0])}${slot(teams[2])}</div>
   </div>`;
   celebrate();

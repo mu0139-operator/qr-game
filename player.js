@@ -2,7 +2,8 @@
 import {
   db, TEAMS, TEAM_KEYS, ROLES, ROLE_KEYS, RACE_M, TITLE_SUB, TITLE_MAIN,
   GAMES, NUNCHI_QS, NUNCHI_PTS, SEC10, gameTitle, answerersOf, optionsOf, scoreChoice, sec10RoundPts,
-  beats, infoOf, personHtml, cupHtml, fmt, esc, store, computeOverall, titleHtml, HANDS, HAND_KEYS
+  beats, infoOf, personHtml, cupHtml, fmt, esc, store, computeOverall, titleHtml, HANDS, HAND_KEYS,
+  ROLE_LABEL, TEAM_WORD, rolePtsText
 } from "./common.js";
 import { sfx } from "./sound.js";
 
@@ -81,7 +82,7 @@ function joinView() {
       <div class="preview" id="pv"></div>
       <div class="field"><label for="nm">이름</label>
         <input id="nm" maxlength="8" placeholder="예) 홍길동" value="${esc(cur.name || "")}" autocomplete="off"></div>
-      <div class="field" style="margin-top:12px"><label>소속 과</label>
+      <div class="field" style="margin-top:12px"><label>소속 ${TEAM_WORD}</label>
         <div class="teams">${TEAM_KEYS.map((k) => `<button class="team-btn" data-k="${k}" style="--c:${TEAMS[k].color}">${TEAMS[k].name}</button>`).join("")}</div></div>
       <div class="field" style="margin-top:12px"><label>특별 역할 <span class="muted" style="font-size:12px">(해당하시는 분만)</span></label>
         <div class="teams roles">${ROLE_KEYS.map((k) => `<button class="team-btn" data-k="${k}" style="--c:${ROLES[k].color}">👑 ${ROLES[k].name}</button>`).join("")}</div></div>
@@ -100,7 +101,7 @@ function joinView() {
     const name = nm.value.trim();
     const err = $("err");
     if (!name) return (err.textContent = "이름을 입력해 주세요");
-    if (!team) return (err.textContent = "소속 과를 골라 주세요");
+    if (!team) return (err.textContent = `소속 ${TEAM_WORD}을 골라 주세요`);
     const taken = ROLES[team] && Object.entries(S.players || {}).some(([id, p]) => id !== pid && p.team === team);
     if (taken) return (err.textContent = `${ROLES[team].name}은 이미 입장해 계세요`); err.textContent = ""; sfx.join(); await db.set(`players/${pid}`, { name, team, joinedAt: cur.joinedAt || db.now() });
     editing = false;
@@ -246,7 +247,7 @@ function choicePickView() {
       <p class="muted">${roles.map(roleName).join("·")}이 답을 내는 라운드예요</p></div>`); } const who = roles.map(roleName).join("·"); let ask; if (myRole) { ask = game === "rps" ? `${roleName(myRole)}, 낼 손을 골라 주세요`
       : game === "oddeven" ? `${roleName(myRole)}, 홀·짝을 정해 주세요` : game === "cup" ? `${roleName(myRole)}, 공을 숨길 컵을 골라 주세요`
       : `${roleName(myRole)}의 답을 골라 주세요`; } else { ask = game === "rps" ? `${who}을 이기면 <b class="red">${n}점</b>!` : game === "oddeven" ? `${who}의 홀·짝을 맞히면 <b class="red">${n}점</b>!` : game === "cup" ? `${who}이 숨긴 공을 찾으면 <b class="red">${n}점</b>!`
-      : `청장님과 같으면 <b class="red">${NUNCHI_PTS.boss}점</b> · 국장님과 같으면 <b class="red">${NUNCHI_PTS.guk}점</b>`;
+      : rolePtsText("과 같으면", (x) => `<b class="red">${x}</b>`);
   }
   const path = myRole ? `game/rounds/r${n}/ans/${myRole}` : `game/rounds/r${n}/picks/${pid}`;
   const mine = () => (myRole ? R_().ans?.[myRole] : R_().picks?.[pid]);
@@ -314,7 +315,7 @@ function secSetupView() {
   const myRole = ROLES[my.team] ? my.team : null;
   if (!myRole) {
     return shell(`<p class="msg pxtext">⏱️ 10초 맞히기 · ROUND ${n}/${SEC10.rounds}</p>
-      <div class="card pxbox"><p class="msg">청장님·국장님이 비밀 목표 시간을 정하고 있어요</p>
+      <div class="card pxbox"><p class="msg">${ROLE_LABEL}이 비밀 목표 시간을 정하고 있어요</p>
         <p class="muted">시작하면 시계 없이 속으로 세다가<br>목표 시간이라고 생각될 때 STOP을 누르세요!</p></div>
       <div class="hero">${personHtml(pid, my.name, my.team, "idle")}</div>`);
   }
@@ -389,7 +390,7 @@ function secRevealView() {
   const mineMs = rd.press?.[pid];
   const got = pts[pid] || 0;
   shell(`<p class="msg pxtext">⏱️ ROUND ${n} 결과</p>
-    <div class="card pxbox"><p class="msg">청장님 목표 ${rd.target?.boss ?? "-"}초 · 국장님 목표 ${rd.target?.guk ?? "-"}초</p>
+    <div class="card pxbox"><p class="msg">${ROLE_KEYS.map((k) => `${ROLES[k].name} 목표 ${rd.target?.[k] ?? "-"}초`).join(" · ")}</p>
       ${isStaff ? `<p class="msg" style="font-size:26px">내 기록 ${mineMs != null ? `${(mineMs / 1000).toFixed(2)}초` : "안 누름"}</p>` : ""}</div>
     <div class="hero">${personHtml(pid, my.name, my.team, got ? "cheer" : "idle")}</div>
     ${isStaff ? `<div class="card pxbox"><p class="msg">${got ? `가장 가까웠어요! +${got}점` : "아쉽게 가장 가깝지는 않았어요"}</p></div>` : ""}`);
@@ -416,7 +417,7 @@ function resultView() {
   shell(`<p class="big pxtext" style="font-size:40px">🏁 경기 종료</p>
     <div class="card pxbox"><p class="muted" style="margin:0">100M 달리기 결과</p>
       <p class="msg" style="font-size:24px;margin:8px 0">🥇 1등 ${esc(w)}</p>
-      <p class="msg" style="font-size:24px;margin:8px 0">🏆 우승과 ${esc(tops)}</p></div>
+      <p class="msg" style="font-size:24px;margin:8px 0">🏆 우승${TEAM_WORD} ${esc(tops)}</p></div>
     <div class="hero">${personHtml(pid, m?.name || "", m?.team || "", iWon ? "cheer" : "idle")}</div>
     <div class="card pxbox">${mine ? `<p class="msg">${myRec}</p>` : `<p class="msg">수고하셨어요!</p>`}
       ${myTeam ? `<p class="muted">${esc(myTeam.name)} ${myTeam.rank}위 · 평균 ${fmt(myTeam.avg)}</p>` : ""}</div>`);
@@ -433,7 +434,7 @@ function teamResultView(R) {
     <div class="card pxbox"><p class="muted" style="margin:0">${esc(R.title || "")} 결과 · 단체전</p>
       ${(R.teams || []).slice(0, 3).map((t) => `<p class="msg team-row ${t.key === myKey ? "mine" : ""}" style="--c:${TEAMS[t.key].color}">${medal[t.rank] || ""} ${t.rank}위 ${esc(t.name)}</p>`).join("")}</div>
     <div class="hero">${personHtml(pid, m?.name || "", myKey, mineWon ? "cheer" : "idle")}</div>
-    ${TEAMS[myKey] ? `<div class="card pxbox"><p class="msg">${mineWon ? "우리 과 우승! 🎉" : "수고하셨어요!"}</p></div>` : ""}`);
+    ${TEAMS[myKey] ? `<div class="card pxbox"><p class="msg">${mineWon ? `우리 ${TEAM_WORD} 우승! 🎉` : "수고하셨어요!"}</p></div>` : ""}`);
   resultSoundTimer = setTimeout(() => (mineWon ? sfx.fanfare() : sfx.goal()), 300);
 }
 
@@ -448,7 +449,7 @@ function overallView() {
     <div class="card pxbox"><p class="muted" style="margin:0">${ov.games.length}개 게임 순위 점수 합계</p>
       ${ov.teams.map((t) => `<p class="msg team-row ${t.key === myKey ? "mine" : ""}" style="--c:${TEAMS[t.key].color}">${medal[t.rank] || ""} ${t.rank}위 ${esc(t.name)} · ${t.total}점</p>`).join("")}</div>
     <div class="hero">${personHtml(pid, m?.name || "", myKey, champ ? "cheer" : "idle")}</div>
-    ${TEAMS[myKey] ? `<div class="card pxbox"><p class="msg">${champ ? "우리 과 종합 우승! 🎉" : "모두 수고하셨어요!"}</p></div>` : ""}`);
+    ${TEAMS[myKey] ? `<div class="card pxbox"><p class="msg">${champ ? `우리 ${TEAM_WORD} 종합 우승! 🎉` : "모두 수고하셨어요!"}</p></div>` : ""}`);
   resultSoundTimer = setTimeout(() => (champ ? sfx.fanfare() : sfx.goal()), 1700);
 }
 
