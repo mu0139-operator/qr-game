@@ -12,7 +12,7 @@ import { sfx, isMuted, setMuted, bgm } from "./sound.js";
 const $ = (q) => document.querySelector(q);
 const app = $("#app"), controls = $("#controls"), cdEl = $("#cd");
 
-const S = { state: { phase: "lobby" }, players: {}, race: {}, game: {}, results: null, history: {} };
+const S = { state: { phase: "lobby" }, players: {}, race: {}, game: {}, results: null, history: {}, played: {} };
 let viewKey = "", view = null;
 let resetArmed = false;
 
@@ -54,6 +54,7 @@ db.listen("race", (v) => {
   raceFrame = requestAnimationFrame(() => { raceFrame = 0; render(); updateRace(); checkEnd(); });
 });
 db.listen("game", (v) => { S.game = v || {}; if (S.state.phase === "game") { render(); view?.update?.(); } });
+db.listen("played", (v) => { S.played = v || {}; if (S.state.phase === "lobby" && viewKey === "lobby") lobbyView(false); });
 db.listen("history", (v) => { S.history = v || {}; if (S.state.phase === "lobby" && viewKey === "lobby") lobbyView(false); if (S.state.phase === "overall") render(true); });
 db.listen("results", (v) => { S.results = v; if (S.state.phase === "result") render(true); });
 
@@ -113,9 +114,10 @@ function lobbyView(fresh) {
     app.innerHTML = `<div class="lobby">
       <div class="lobby-top">
         <div class="titlebox">${titleHtml()}
-          <div class="counts" id="counts"></div><div class="counts scoreboard" id="scoreboard"></div></div>
-        <div class="qrcard"><div id="qr"></div><div class="cap">📱 QR 찍고 입장!</div></div>
+          <div class="counts" id="counts"></div></div>
       </div>
+      <div class="qrcard"><div id="qr"></div><div class="cap">📱 QR 찍고 입장!</div></div>
+      <div class="order pxbox"><div id="order"></div><div class="sb" id="scoreboard"></div></div>
       <div id="crowdWrap" style="display:contents"></div>
     </div>`;
     if (window.QRCode) new QRCode($("#qr"), { text: joinUrl(), width: 480, height: 480, colorDark: "#1D2433", colorLight: "#ffffff" });
@@ -130,7 +132,7 @@ function lobbyView(fresh) {
   } else {
     let crowd = $("#crowd");
     if (!crowd) { wrap.innerHTML = `<div class="crowd" id="crowd"></div>`; crowd = $("#crowd"); }
-    crowd.style.setProperty("--cw", ps.length <= 20 ? "76px" : ps.length <= 40 ? "58px" : "46px");
+    crowd.style.setProperty("--cw", ps.length <= 20 ? "min(76px, 7vh)" : ps.length <= 40 ? "min(58px, 5.4vh)" : "min(46px, 4.3vh)");
     crowd.style.setProperty("--ctf", ps.length <= 20 ? "14px" : ps.length <= 40 ? "12px" : "11px");
     const have = new Set([...crowd.children].map((c) => c.dataset.id));
     const want = new Set(ps.map((p) => p.pid));
@@ -144,11 +146,30 @@ function lobbyView(fresh) {
     });
   }
   setControls(lobbyControls(ps));
+  // 오른쪽 '게임 순서' 목록 (끝난 게임은 ✔, 다음 차례는 강조)
+  const order = gameOrder();
+  const next = order.find((g) => !S.played?.[g.key]);
+  $("#order").innerHTML = `<div class="order-title">게임 순서</div><ol>` + order.map((g, i) => {
+    const done = !!S.played?.[g.key];
+    return `<li class="${done ? "done" : g === next ? "next" : ""}"><span class="no">${done ? "✔" : i + 1}</span><span class="nm">${g.icon} ${esc(g.name)}${g.solo ? `<small>개인전</small>` : ""}</span></li>`;
+  }).join("") + `</ol>`;
   // 종합 점수 현황 (로비 상단)
   const ov = computeOverall(S.history);
   const sb = $("#scoreboard");
-  if (sb) sb.innerHTML = ov.games.length ? `<span class="sb-title">종합 점수 (${ov.games.length}게임)</span>` +
-    ov.teams.map((t) => `<span class="count" style="--c:${TEAMS[t.key].color}">${t.name} ${t.total}점</span>`).join("") : "";
+  if (sb) sb.innerHTML = ov.games.length ? `<div class="order-title sub">종합 점수</div>` +
+    ov.teams.map((t) => `<div class="sb-row" style="--c:${TEAMS[t.key].color}"><span>${t.rank}위 ${esc(t.name)}</span><b>${t.total}점</b></div>`).join("") : "";
+}
+
+function gameOrder() {
+  return [
+    { key: "race", icon: "🏃", name: "100M 달리기" },
+    ...ROLE_KEYS.map((k, i) => ({ key: historyKey("rps", k), icon: i ? "✋" : "✊", name: `${ROLES[k].name}을 이겨라` })),
+    { key: "oddeven", icon: "⚪", name: "홀짝 맞히기" },
+    { key: "cup", icon: "🥤", name: "컵 아래 숨기기" },
+    { key: "nunchi", icon: "👀", name: "눈치 게임" },
+    { key: "sec10", icon: "⏱️", name: "10초 맞히기" },
+    { key: "rpss", icon: "🤖", name: "가위바위보 서바이벌", solo: true }
+  ];
 }
 
 function lobbyControls(ps) {
@@ -157,7 +178,7 @@ function lobbyControls(ps) {
     { label: resetArmed ? "한 번 더 누르면 모두 내보내요" : "참가자 초기화", cls: resetArmed ? "ghost red" : "ghost", on: () => {
       if (!resetArmed) { resetArmed = true; setControls(lobbyControls(ps)); return; }
       resetArmed = false;
-      db.update("", { players: null, race: null, game: null, results: null, history: null, state: { phase: "lobby" } });
+      db.update("", { players: null, race: null, game: null, results: null, history: null, played: null, state: { phase: "lobby" } });
     } },
     { label: "🏃 100M 달리기", cls: "gold", disabled: off, on: startRace },
     ...ROLE_KEYS.map((k, i) => ({ label: `${i ? "✋" : "✊"} ${ROLES[k].name}을 이겨라`, disabled: off, on: () => startGame("rps", k) })),
@@ -290,7 +311,7 @@ async function endRace() {
   const fin = S.race.finish || {};
   const endMs = Math.max(db.now() - S.state.startAt, ...Object.values(fin), 0);
   const results = computeResults(S.race.roster || [], S.players, fin, endMs);
-  await db.update("", { results, [`history/${historyKey("race")}`]: historyEntry(results), state: { phase: "result", id: S.state.id } });
+  await db.update("", { results, [`history/${historyKey("race")}`]: historyEntry(results), "played/race": true, state: { phase: "result", id: S.state.id } });
 }
 
 // ---------- 라운드형 게임 공통 ----------
@@ -312,7 +333,7 @@ const nextRoundState = () => {
 async function finishGame() {
   const st = S.state;
   const results = computeGameResults(st.game, st.mode, S.players, S.game?.rounds || {});
-  await db.update("", { results, [`history/${historyKey(st.game, st.mode)}`]: historyEntry(results), state: { phase: "result", id: st.id } });
+  await db.update("", { results, [`history/${historyKey(st.game, st.mode)}`]: historyEntry(results), [`played/${historyKey(st.game, st.mode)}`]: true, state: { phase: "result", id: st.id } });
 }
 function roundControls(revealed) {
   const st = S.state, last = st.round >= GAMES[st.game].rounds;
@@ -672,7 +693,7 @@ function survRevealView() {
 
 async function finishSurvival() {
   const results = computeSurvival(S.players, S.game);
-  await db.update("", { results, state: { phase: "result", id: S.state.id } });
+  await db.update("", { results, "played/rpss": true, state: { phase: "result", id: S.state.id } });
 }
 
 // 개인전 결과: 우승자 + 개인 순위 (과 종합 점수에는 넣지 않음)

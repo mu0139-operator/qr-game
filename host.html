@@ -14,18 +14,40 @@
   .controls .btn { font-size: 16px; padding: 10px 16px; white-space: nowrap; }
 
   /* 로비 */
-  .lobby { height: 100%; display: grid; grid-template-rows: auto 1fr; padding: 2.5vh 2.5vw 0; }
-  .lobby-top { display: grid; grid-template-columns: 1fr auto; align-items: start; gap: 2vw; }
+  .lobby { position: relative; height: 100%; display: grid; grid-template-rows: auto auto 1fr; padding: 2.5vh 2.5vw 0; }
+  .lobby-top { display: block; }
+  .lobby > .qrcard { justify-self: center; margin-top: 2.2vh; }
+  .order { position: absolute; top: 2.5vh; right: 1.6vw; z-index: 2; width: max-content; padding: 12px 14px 10px; }
+  .order-title { font-family: "Galmuri11B", monospace; font-size: clamp(18px, 1.6vw, 28px); text-align: center; background: var(--ink); color: #FFD84A; margin: -12px -14px 10px; padding: 8px 0; letter-spacing: 2px; }
+  .order ol { list-style: none; margin: 0; padding: 0; display: grid; gap: clamp(4px, .6vh, 8px); }
+  .order li { display: flex; align-items: center; gap: 10px; font-family: "Galmuri11B", monospace; font-size: clamp(13px, 1.12vw, 20px); padding: 4px 6px; border: 3px solid transparent; }
+  .order li .no { flex: none; width: 1.7em; height: 1.7em; display: grid; place-items: center; background: var(--ink); color: #fff; font-size: .85em; }
+  .order li .nm { white-space: nowrap; }
+  .order li small { margin-left: 6px; font-size: .7em; padding: 1px 5px; background: #FFD84A; border: 2px solid var(--ink); vertical-align: middle; }
+  .order li.done { color: #8A93A6; }
+  .order li.done .no { background: #1FA38A; }
+  .order li.done .nm { text-decoration: line-through; text-decoration-thickness: 2px; }
+  .order li.next { background: #FFF3B8; border-color: var(--ink); }
+  .order li.next .no { background: #E2574C; }
+  .order .order-title.sub { margin: 12px -14px 8px; font-size: clamp(15px, 1.25vw, 22px); }
+  .order .sb-row { display: flex; justify-content: space-between; gap: 14px; font-family: "Galmuri11B", monospace; font-size: clamp(13px, 1.12vw, 20px); padding: 3px 8px; margin-bottom: 4px; border-left: 8px solid var(--c); background: #fff; }
+  /* 화면이 좁으면 제목·QR을 왼쪽 영역 가운데로 (오른쪽은 게임 순서 자리) */
+  @media (max-width: 1800px) {
+    .lobby { padding-right: calc(2.5vw + 21vw); }
+    .lobby .titlebox .ribbon { font-size: clamp(16px, 1.7vw, 28px); }
+    .lobby .titlebox .main { font-size: clamp(36px, 5.1vw, 92px); }
+    .crowd { margin-right: -21vw; }
+  }
   .lobby .titlebox { margin-top: 3vh; }
   .lobby .titlebox .ribbon { font-size: clamp(18px, 2vw, 32px); }
   .lobby .titlebox .main { font-size: clamp(44px, 6.2vw, 108px); }
   .qrcard { background: #fff; padding: 12px; text-align: center; border: 5px solid var(--ink); box-shadow: 6px 6px 0 var(--ink); }
-  .qrcard #qr { width: clamp(130px, 13vw, 220px); }
+  .qrcard #qr { width: clamp(110px, min(13vw, 21vh), 220px); }
   .qrcard #qr img, .qrcard #qr canvas { width: 100% !important; height: auto !important; image-rendering: pixelated; }
   .qrcard .cap { font-family: "Galmuri11B", monospace; font-size: clamp(14px, 1.3vw, 20px); margin-top: 8px; }
   .counts { display: flex; gap: 12px; justify-content: center; margin-top: 18px; flex-wrap: wrap; }
   .count { background: #fff; padding: 4px 12px; font-family: "Galmuri11B", monospace; font-size: clamp(13px, 1.2vw, 19px); border: 4px solid var(--ink); box-shadow: 4px 4px 0 var(--c); }
-  .crowd { align-self: end; display: flex; flex-wrap: wrap-reverse; justify-content: center; align-content: flex-start; gap: 2px 6px; padding: 0 2vw 16vh; max-height: 52vh; overflow: hidden; }
+  .crowd { align-self: end; display: flex; flex-wrap: wrap-reverse; justify-content: center; align-content: flex-start; gap: 2px 6px; padding: 0 2vw 16vh; max-height: 100%; min-height: 0; overflow: hidden; }
   .crowd .person { --pw: var(--cw, 62px); --tf: var(--ctf, 13px); animation: enter .45s steps(4, jump-none) both; }
   @keyframes enter { from { transform: translateY(32px); opacity: 0; } }
   .empty-hint { align-self: end; justify-self: center; margin-bottom: 16vh; padding: 10px 18px; font-size: clamp(18px, 1.8vw, 28px); }
