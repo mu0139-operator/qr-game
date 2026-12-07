@@ -1,4 +1,4 @@
-// 8비트 효과음 (소리 파일 없이 브라우저에서 바로 만들어요)
+// 8비트 효과음 + 로비 배경음 (소리 파일 없이 브라우저에서 바로 만들어요)
 // 브라우저는 화면을 한 번 누른 뒤에야 소리를 낼 수 있어요. 첫 클릭·터치 때 자동으로 켜집니다.
 let ac = null;
 let muted = false;
@@ -20,6 +20,7 @@ export const isMuted = () => muted;
 export function setMuted(v) {
   muted = v;
   try { localStorage.setItem("sfx-muted", v ? "1" : "0"); } catch {}
+  if (muted) bgm.stop();
 }
 
 // 기본 음 하나: 사각파(8비트 느낌)
@@ -83,4 +84,54 @@ export const sfx = {
     seq([N.C4, 0, 0, N.C4, 0, N.G4, 0, 0, 0, N.C5], 0.11, { vol: 0.07, type: "triangle" });
   },
   pop: () => { noise(0.18, { vol: 0.12, hp: 300 }); tone(1200 + Math.random() * 600, 0.12, { vol: 0.03, to: 300 }); }
+};
+
+// 메인 화면(로비)용 경쾌한 8비트 배경음 루프
+const BGM_LEAD = [
+  N.C5, N.E5, N.G5, N.E5, N.A5, N.G5, N.E5, N.D5,
+  N.C5, N.E5, N.G5, N.C6, N.B5, N.A5, N.G5, 0,
+  N.F5, N.A5, N.C6, N.A5, N.G5, N.E5, N.D5, N.E5,
+  N.C5, N.G4, N.A4, N.B4, N.C5, 0,    N.G4, 0
+];
+const BGM_BASS = [
+  N.C4, 0, N.G4, 0, N.A4, 0, N.E4, 0,
+  N.C4, 0, N.G4, 0, N.G4, 0, N.D4, 0,
+  N.F4, 0, N.C4, 0, N.G4, 0, N.D4, 0,
+  N.C4, 0, N.G4, 0, N.C4, 0, N.G4, 0
+];
+
+let bgmTimer = null;
+let bgmStep = 0;
+let bgmRunning = false;
+
+export const bgm = {
+  start() {
+    if (bgmRunning || muted) return;
+    const a = ctx();
+    if (!a) return;
+    bgmRunning = true;
+    clearInterval(bgmTimer);
+    bgmTimer = setInterval(() => {
+      if (muted) {
+        bgm.stop();
+        return;
+      }
+      const curCtx = ctx();
+      if (!curCtx || curCtx.state !== "running") return;
+
+      const idx = bgmStep % BGM_LEAD.length;
+      const lead = BGM_LEAD[idx];
+      const bass = BGM_BASS[idx];
+
+      if (lead) tone(lead, 0.15, { type: "square", vol: 0.022 });
+      if (bass) tone(bass, 0.22, { type: "triangle", vol: 0.035 });
+      bgmStep += 1;
+    }, 200);
+  },
+  stop() {
+    bgmRunning = false;
+    clearInterval(bgmTimer);
+    bgmTimer = null;
+  },
+  isPlaying: () => bgmRunning
 };
