@@ -20,7 +20,11 @@ db.listen("state", (v) => {
   render();
 });
 db.listen("players", (v) => { S.players = v || {}; render(); });
-db.listen("race", (v) => { S.race = v || {}; render(); });
+// 다른 사람들의 위치(race/pos)는 받지 않아요. 60명이 동시에 달려도 폰이 버벅이지 않게
+// 출발 정보(id·참가자 명단)와 골인 기록만 받아요.
+db.listen("race/id", (v) => { S.race = { ...S.race, id: v }; render(); });
+db.listen("race/roster", (v) => { S.race = { ...S.race, roster: v || [] }; render(); });
+db.listen("race/finish", (v) => { S.race = { ...S.race, finish: v || {} }; render(); });
 db.listen("game", (v) => { S.game = v || {}; render(); });
 db.listen("results", (v) => { S.results = v; render(); });
 db.listen("history", (v) => { S.history = v || {}; render(); });
@@ -148,7 +152,9 @@ function raceView() {
   if (!m) return;
   if (raceId !== S.state.id) {
     raceId = S.state.id;
-    taps = S.race.pos?.[pid] || 0;
+    taps = 0;
+    // 화면을 새로 고친 경우 내 위치만 한 번 불러와서 이어 달리기
+    db.get(`race/pos/${pid}`).then((v) => { if (typeof v === "number" && v > taps && !finished) { taps = v; sent = v; raceUpdate(); } });
     sent = taps;
     finished = false;
     finishSaved = false;
@@ -175,7 +181,7 @@ function raceView() {
       db.update("race", { [`pos/${pid}`]: RACE_M, [`finish/${pid}`]: t });
     } else if (!finished && taps !== sent) {
       sent = taps;
-      db.set(`race/pos/${pid}`, taps); } }, 100); tickFn = raceUpdate; upd = raceUpdate; raceUpdate(); }  function tap() { if (finished || S.state.phase !== "race" || db.now() < (S.state.startAt || 0)) return; taps = Math.min(RACE_M, taps + 1); sfx.tap(); if (taps >= RACE_M) { finished = true; finishSaved = true; const t = Math.max(0, db.now() - (S.state.startAt || 0)); sent = taps; sfx.goal(); db.update("race", { [`pos/${pid}`]: RACE_M, [`finish/${pid}`]: t }); } raceUpdate(); }  function raceUpdate() { const cdw = $("cdw"), runw = $("runw"), finw = $("finw"); if (!cdw) return; const left = (S.state.startAt || 0) - db.now(); cdSound(left); const show = (el) => [cdw, runw, finw].forEach((x) => (x.style.display = x === el ? "flex" : "none")); if (finished || S.race.finish?.[pid] != null) { finished = true; show(finw); const fin = S.race.finish || {}; const mine = fin[pid]; if ($("ft")) $("ft").textContent = mine != null ? `기록 ${fmt(mine)}` : "기록 저장 중…";
+      db.set(`race/pos/${pid}`, taps); } }, 200); tickFn = raceUpdate; upd = raceUpdate; raceUpdate(); }  function tap() { if (finished || S.state.phase !== "race" || db.now() < (S.state.startAt || 0)) return; taps = Math.min(RACE_M, taps + 1); sfx.tap(); if (taps >= RACE_M) { finished = true; finishSaved = true; const t = Math.max(0, db.now() - (S.state.startAt || 0)); sent = taps; sfx.goal(); db.update("race", { [`pos/${pid}`]: RACE_M, [`finish/${pid}`]: t }); } raceUpdate(); }  function raceUpdate() { const cdw = $("cdw"), runw = $("runw"), finw = $("finw"); if (!cdw) return; const left = (S.state.startAt || 0) - db.now(); cdSound(left); const show = (el) => [cdw, runw, finw].forEach((x) => (x.style.display = x === el ? "flex" : "none")); if (finished || S.race.finish?.[pid] != null) { finished = true; show(finw); const fin = S.race.finish || {}; const mine = fin[pid]; if ($("ft")) $("ft").textContent = mine != null ? `기록 ${fmt(mine)}` : "기록 저장 중…";
     if (mine != null && $("fr")) {
       const rank = Object.values(fin).filter((t) => t < mine).length + 1;
       $("fr").textContent = `지금까지 ${rank}등 · 결승 통과 ${Object.keys(fin).length}/${(S.race.roster || []).length}명`; } } else if (left > 0) { show(cdw); if ($("cdn")) $("cdn").textContent = Math.ceil(left / 1000); } else { show(runw); if ($("mt")) $("mt").textContent = `${taps}m`;

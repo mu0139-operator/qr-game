@@ -62,16 +62,16 @@ img, .pixel { image-rendering: pixelated; }
   white-space: nowrap; margin-bottom: 3px; box-shadow: 3px 3px 0 var(--c);
 }
 .person .crown { width: 58%; max-width: 46px; height: auto; display: block; margin-bottom: -2px; filter: drop-shadow(2px 2px 0 var(--ink)); }
-.person .bd { transform-box: view-box; transform-origin: 7px 18px; }
+.person svg:not(.crown) { transform-origin: 50% 100%; will-change: transform; }
 
-.person.idle .bd { animation: bob 1.2s steps(2, jump-none) infinite; animation-delay: var(--d, 0s); }
-@keyframes bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-1px); } }
+.person.idle svg:not(.crown) { animation: bob 1.2s steps(2, jump-none) infinite; animation-delay: var(--d, 0s); }
+@keyframes bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-5%); } }
 
-.person.run .bd { animation: hop .28s steps(2, jump-none) infinite alternate; }
-@keyframes hop { 0% { transform: translateY(0) rotate(0); } 100% { transform: translateY(-2px) rotate(8deg); } }
+.person.run svg:not(.crown) { animation: hop .28s steps(2, jump-none) infinite alternate; }
+@keyframes hop { 0% { transform: translateY(0) rotate(0); } 100% { transform: translateY(-10%) rotate(8deg); } }
 
-.person.cheer .bd { animation: jump .8s steps(4, jump-none) infinite; }
-@keyframes jump { 0%, 50%, 100% { transform: translateY(0); } 25% { transform: translateY(-3px) rotate(-6deg); } 75% { transform: translateY(-3px) rotate(6deg); } }
+.person.cheer svg:not(.crown) { animation: jump .8s steps(4, jump-none) infinite; }
+@keyframes jump { 0%, 50%, 100% { transform: translateY(0); } 25% { transform: translateY(-16%) rotate(-6deg); } 75% { transform: translateY(-16%) rotate(6deg); } }
 
 /* ---------- 타이틀 ---------- */
 .titlebox { text-align: center; }

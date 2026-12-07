@@ -46,7 +46,13 @@ db.listen("players", (v) => {
   knownPids = new Set(ids);
   render();
 });
-db.listen("race", (v) => { S.race = v || {}; if (S.state.phase === "race") { render(); updateRace(); checkEnd(); } });
+let raceFrame = 0;
+db.listen("race", (v) => {
+  S.race = v || {};
+  if (S.state.phase !== "race" || raceFrame) return;
+  // 위치가 초당 수백 번 들어와도 화면은 한 프레임에 한 번만 갱신
+  raceFrame = requestAnimationFrame(() => { raceFrame = 0; render(); updateRace(); checkEnd(); });
+});
 db.listen("game", (v) => { S.game = v || {}; if (S.state.phase === "game") { render(); view?.update?.(); } });
 db.listen("history", (v) => { S.history = v || {}; if (S.state.phase === "lobby" && viewKey === "lobby") lobbyView(false); if (S.state.phase === "overall") render(true); });
 db.listen("results", (v) => { S.results = v; if (S.state.phase === "result") render(true); });
@@ -178,7 +184,13 @@ async function startRace() {
   await db.update("", { race: { id, roster }, results: null, state: { phase: "race", id, startAt } });
 }
 
-let raceTimer = null, finCount = 0;
+let raceTimer = null, finCount = 0, trackW = 1000, lastX = {};
+const moveRunner = (el, pid, pct) => {
+  const x = Math.round((pct / 100) * trackW);
+  if (lastX[pid] === x) return;   // 같은 자리면 다시 그리지 않음
+  lastX[pid] = x;
+  el.style.transform = `translate(calc(${x}px - 62%), -100%)`;
+};
 function raceView() {
   const roster = S.race.roster || [];
   const n = Math.max(roster.length, 1);
@@ -207,13 +219,16 @@ function raceView() {
     const jitter = ((hsh(pid + "y") % 100) / 100 - 0.5) * Math.min(14, (bottom - top) / n);
     const y = Math.round(top + frac * (bottom - top) + jitter);
     track.insertAdjacentHTML("beforeend",
-      `<div class="runner" id="r-${CSS.escape(pid)}" style="left:${xOf(0)}%;top:${y}px;z-index:${10 + y}">${personHtml(pid, p.name, p.team, "idle")}</div>`);
+      `<div class="runner" id="r-${CSS.escape(pid)}" style="top:${y}px;z-index:${10 + y}">${personHtml(pid, p.name, p.team, "idle")}</div>`);
   });
+  trackW = track.clientWidth;
+  lastX = {};
   setControls([
     { label: "로비로 (취소)", cls: "ghost", on: () => db.update("", { state: { phase: "lobby" }, race: null }) },
     { label: "지금 종료하고 결과 보기", cls: "red", on: () => endRace() }
   ]);
   updateRace();
+  requestAnimationFrame(() => requestAnimationFrame(() => track.classList.add("go")));   // 처음 자리 잡을 땐 미끄러지지 않게
   clearInterval(raceTimer);
   raceTimer = setInterval(raceTick, 50);
 }
@@ -248,15 +263,15 @@ function updateRace() {
     const r = document.getElementById(`r-${CSS.escape(pid)}`);
     if (!r) return;
     const rk = order.indexOf(pid);
-    r.style.left = rk >= 0 ? `${finX(rk + 1)}%` : `${xOf(pos[pid] || 0)}%`;
-    r.classList.toggle("fin", rk >= 0);
+    moveRunner(r, pid, rk >= 0 ? finX(rk + 1) : xOf(pos[pid] || 0));
+    if (r.classList.contains("fin") !== rk >= 0) r.classList.toggle("fin", rk >= 0);
     const person = r.querySelector(".person");
     const mode = fin[pid] != null ? "cheer" : started ? "run" : "idle";
     if (!person.classList.contains(mode)) person.classList.remove("idle", "run", "cheer"), person.classList.add(mode);
     if (rk >= 0 && !r.querySelector(".rank")) r.insertAdjacentHTML("beforeend", `<span class="rank">${rk + 1}</span>`);
   });
   const d = $("#done");
-  if (d) d.textContent = `결승 통과 ${order.filter((p) => roster.includes(p)).length} / ${roster.length}명`;
+  if (d && d.dataset.n !== String(order.length)) d.dataset.n = String(order.length), d.textContent = `결승 통과 ${order.filter((p) => roster.includes(p)).length} / ${roster.length}명`;
   if (!started && S.state.startAt) setTimeout(updateRace, Math.max(50, S.state.startAt - db.now() + 30));
 }
 
@@ -350,7 +365,7 @@ function choicePickView() {
           <p class="rps-status pxbox" id="ans-${r}"></p></div>`; }).join("")}</div>
       <div class="rps-info">
         <p class="pxtext rps-big ${st.game === "nunchi" ? "q" : ""}">${esc(p.big)}</p>
-        ${st.game === "cup" ? `<div class="cups" style="--cupw:clamp(90px,9vw,150px)">${opts.map((o) => optionVisual("cup", o)).join("")}</div>` : ""}
+        ${st.game === "cup" ? `<div class="cups" style="--cupw:clamp(70px,6.5vw,112px)">${opts.map((o) => optionVisual("cup", o)).join("")}</div>` : ""}
         ${st.game === "nunchi" ? `<div class="nunchi-opts">${opts.map((o) => `<span class="pxbox">${esc(o.label)}</span>`).join("")}</div>` : ""}
         <p class="pxbox rps-pts">${p.sub}</p>
         <p class="pxbox rps-cnt" id="cnt"></p>
@@ -430,7 +445,7 @@ function choiceRevealView() {
     <div class="rps-reveal pending" id="rv">
       ${game === "nunchi" ? `<p class="pxtext rps-big q" style="font-size:clamp(24px,2.6vw,44px)">${esc(NUNCHI_QS[n - 1]?.q || "")}</p>` : ""}
       <div class="ans-row">${ansBox}</div>
-      <div class="rps-cols" style="grid-template-columns:repeat(${opts.length},1fr)${game === "cup" ? ";--cupw:clamp(80px,8vw,130px)" : ""}">${opts.map(col).join("")}</div>
+      <div class="rps-cols" style="grid-template-columns:repeat(${opts.length},1fr)${game === "cup" ? ";--cupw:clamp(56px,5vw,86px)" : ""}">${opts.map(col).join("")}</div>
       ${none ? `<p class="muted pxbox" style="padding:4px 10px;margin:0">안 낸 사람 ${none}명</p>` : ""}
     </div></div>`;
   // 북소리 → 짠! 하고 공개
@@ -556,7 +571,7 @@ setInterval(() => {
 
 // ---------- 가위바위보 서바이벌 (개인전) ----------
 const aliveList = () => plist().filter((p) => S.game?.alive?.[p.pid]);
-const crowdHtml = (list, mode, size) => `<div class="surv-crowd" style="--pw:${size}px;--tf:${Math.max(10, Math.round(size * .2))}px">${list.map((p) => personHtml(p.pid, p.name, p.team, mode)).join("")}</div>`;
+const crowdHtml = (list, mode, size) => `<div class="surv-crowd" style="--pw:${size}px;--tf:${Math.max(13, Math.round(size * .26))}px">${list.map((p) => personHtml(p.pid, p.name, p.team, mode)).join("")}</div>`;
 const survSize = (n) => (n <= 8 ? 84 : n <= 20 ? 64 : n <= 40 ? 50 : 42);
 
 function survPickView() {

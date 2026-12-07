@@ -269,12 +269,21 @@ export function personHtml(id, name, teamKey, mode = "idle", extra = "") {
   const h = hash(id);
   const pal = { H: HAIRS[(h >> 3) % HAIRS.length], S: SKINS[h % SKINS.length], E: "#1D2433", C: "#F28C8C", M: "#8A3B22", T: color, D: shade(color, 0.72) };
   const filled = (x, y) => y >= 0 && y < SPRITE.length && x >= 0 && x < SPRITE[0].length && SPRITE[y][x] !== ".";
+  // 같은 색이 가로로 이어지는 칸은 사각형 하나로 합쳐서 그려요 (화면이 덜 무거워짐)
   let rects = "";
-  for (let y = -1; y <= SPRITE.length; y++) for (let x = -1; x <= SPRITE[0].length; x++) {
-    let fill = null;
-    if (filled(x, y)) fill = pal[SPRITE[y][x]];
-    else if (filled(x - 1, y) || filled(x + 1, y) || filled(x, y - 1) || filled(x, y + 1)) fill = "#1D2433";
-    if (fill) rects += `<rect x="${x + 1}" y="${y + 1}" width="1.02" height="1.02" fill="${fill}"/>`;
+  for (let y = -1; y <= SPRITE.length; y++) {
+    let runColor = null, runStart = 0;
+    for (let x = -1; x <= SPRITE[0].length + 1; x++) {
+      let fill = null;
+      if (x <= SPRITE[0].length) {
+        if (filled(x, y)) fill = pal[SPRITE[y][x]];
+        else if (filled(x - 1, y) || filled(x + 1, y) || filled(x, y - 1) || filled(x, y + 1)) fill = "#1D2433";
+      }
+      if (fill !== runColor) {
+        if (runColor) rects += `<rect x="${runStart + 1}" y="${y + 1}" width="${x - runStart + 0.02}" height="1.02" fill="${runColor}"/>`;
+        runColor = fill; runStart = x;
+      }
+    }
   }
   const letter = esc(info?.short?.[0] || "");
   const crown = ROLES[teamKey] ? CROWN : "";
