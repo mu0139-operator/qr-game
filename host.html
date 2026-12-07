@@ -24,6 +24,12 @@
   .order li .no { flex: none; width: 1.7em; height: 1.7em; display: grid; place-items: center; background: var(--ink); color: #fff; font-size: .85em; }
   .order li .nm { white-space: nowrap; }
   .order li small { margin-left: 6px; font-size: .7em; padding: 1px 5px; background: #FFD84A; border: 2px solid var(--ink); vertical-align: middle; }
+  .order-hint { text-align: center; font-size: clamp(11px, .85vw, 15px); color: var(--muted); margin: -4px 0 8px; }
+  .order li { cursor: pointer; }
+  .order li:hover { background: #E6F0FF; border-color: var(--ink); }
+  .order li:active { transform: translate(2px, 2px); }
+  .order ol.off li { cursor: default; opacity: .55; }
+  .order ol.off li:hover { background: none; border-color: transparent; }
   .order li.done { color: #8A93A6; }
   .order li.done .no { background: #1FA38A; }
   .order li.done .nm { text-decoration: line-through; text-decoration-thickness: 2px; }

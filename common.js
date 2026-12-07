@@ -12,8 +12,8 @@ const VARIANTS = {
     sub: "성실납세지원국", room: ROOM_CODE,
     teams: {
       bugas:  { name: "부가가치세과", short: "부가", color: "#1FA38A" },
-      beopin: { name: "법인세과",     short: "법인", color: "#E2574C" },
-      somok:  { name: "소득재산세과", short: "소득재산", color: "#3D7DD8" }
+      somok:  { name: "소득재산세과", short: "소득재산", color: "#3D7DD8" },
+      beopin: { name: "법인세과",     short: "법인", color: "#E2574C" }
     },
     // 특별 역할 (각 1명). 부서 순위와 1등 시상에서는 빠지고, 게임에서 답을 내는 역할을 해요.
     roles: {

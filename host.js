@@ -120,12 +120,18 @@ function lobbyView(fresh) {
       <div class="order pxbox"><div id="order"></div><div class="sb" id="scoreboard"></div></div>
       <div id="crowdWrap" style="display:contents"></div>
     </div>`;
+    $("#order").onclick = (e) => {
+      const li = e.target.closest("li[data-i]");
+      if (!li || !plist().length) return;
+      sfx.click();
+      gameOrder()[+li.dataset.i].run();
+    };
     if (window.QRCode) new QRCode($("#qr"), { text: joinUrl(), width: 480, height: 480, colorDark: "#1D2433", colorLight: "#ffffff" });
     else $("#qr").innerHTML = `<p style="word-break:break-all;font-size:14px">${esc(joinUrl())}</p>`;
   }
-  $("#counts").innerHTML = TEAM_KEYS.map((k) =>
-    `<span class="count" style="--c:${TEAMS[k].color}">${TEAMS[k].name} ${ps.filter((p) => p.team === k).length}명</span>`).join("")
-    + ROLE_KEYS.map((k) => `<span class="count" style="--c:${ROLES[k].color}">👑 ${ROLES[k].name} ${ps.some((p) => p.team === k) ? "입장" : "대기"}</span>`).join("");
+  $("#counts").innerHTML = ROLE_KEYS.map((k) => `<span class="count" style="--c:${ROLES[k].color}">👑 ${ROLES[k].name} ${ps.some((p) => p.team === k) ? "입장" : "대기"}</span>`).join("")
+    + TEAM_KEYS.map((k) =>
+    `<span class="count" style="--c:${TEAMS[k].color}">${TEAMS[k].name} ${ps.filter((p) => p.team === k).length}명</span>`).join("");
   const wrap = $("#crowdWrap");
   if (!ps.length) {
     wrap.innerHTML = `<div class="empty-hint pxbox">QR을 찍고 이름을 입력하면 여기에 캐릭터가 나타나요!</div>`;
@@ -149,9 +155,10 @@ function lobbyView(fresh) {
   // 오른쪽 '게임 순서' 목록 (끝난 게임은 ✔, 다음 차례는 강조)
   const order = gameOrder();
   const next = order.find((g) => !S.played?.[g.key]);
-  $("#order").innerHTML = `<div class="order-title">게임 순서</div><ol>` + order.map((g, i) => {
+  const off = !ps.length;
+  $("#order").innerHTML = `<div class="order-title">게임 순서</div><div class="order-hint">${off ? "참가자가 들어오면 시작할 수 있어요" : "누르면 게임이 시작돼요"}</div><ol class="${off ? "off" : ""}">` + order.map((g, i) => {
     const done = !!S.played?.[g.key];
-    return `<li class="${done ? "done" : g === next ? "next" : ""}"><span class="no">${done ? "✔" : i + 1}</span><span class="nm">${g.icon} ${esc(g.name)}${g.solo ? `<small>개인전</small>` : ""}</span></li>`;
+    return `<li data-i="${i}" class="${done ? "done" : g.key === next?.key ? "next" : ""}"><span class="no">${done ? "✔" : i + 1}</span><span class="nm">${g.icon} ${esc(g.name)}${g.solo ? `<small>개인전</small>` : ""}</span></li>`;
   }).join("") + `</ol>`;
   // 종합 점수 현황 (로비 상단)
   const ov = computeOverall(S.history);
@@ -162,13 +169,13 @@ function lobbyView(fresh) {
 
 function gameOrder() {
   return [
-    { key: "race", icon: "🏃", name: "100M 달리기" },
-    ...ROLE_KEYS.map((k, i) => ({ key: historyKey("rps", k), icon: i ? "✋" : "✊", name: `${ROLES[k].name}을 이겨라` })),
-    { key: "oddeven", icon: "⚪", name: "홀짝 맞히기" },
-    { key: "cup", icon: "🥤", name: "컵 아래 숨기기" },
-    { key: "nunchi", icon: "👀", name: "눈치 게임" },
-    { key: "sec10", icon: "⏱️", name: "10초 맞히기" },
-    { key: "rpss", icon: "🤖", name: "가위바위보 서바이벌", solo: true }
+    { key: "race", icon: "🏃", name: "100M 달리기", run: startRace },
+    ...ROLE_KEYS.map((k, i) => ({ key: historyKey("rps", k), icon: i ? "✋" : "✊", name: `${ROLES[k].name}을 이겨라`, run: () => startGame("rps", k) })),
+    { key: "oddeven", icon: "⚪", name: "홀짝 맞히기", run: () => startGame("oddeven") },
+    { key: "cup", icon: "🥤", name: "컵 아래 숨기기", run: () => startGame("cup") },
+    { key: "nunchi", icon: "👀", name: "눈치 게임", run: () => startGame("nunchi") },
+    { key: "sec10", icon: "⏱️", name: "10초 맞히기", run: () => startGame("sec10") },
+    { key: "rpss", icon: "🤖", name: "가위바위보 서바이벌", solo: true, run: () => startGame("rpss") }
   ];
 }
 
@@ -180,13 +187,6 @@ function lobbyControls(ps) {
       resetArmed = false;
       db.update("", { players: null, race: null, game: null, results: null, history: null, played: null, state: { phase: "lobby" } });
     } },
-    { label: "🏃 100M 달리기", cls: "gold", disabled: off, on: startRace },
-    ...ROLE_KEYS.map((k, i) => ({ label: `${i ? "✋" : "✊"} ${ROLES[k].name}을 이겨라`, disabled: off, on: () => startGame("rps", k) })),
-    { label: "⚪ 홀짝 맞히기", disabled: off, on: () => startGame("oddeven") },
-    { label: "🥤 컵 아래 숨기기", disabled: off, on: () => startGame("cup") },
-    { label: "👀 눈치 게임", disabled: off, on: () => startGame("nunchi") },
-    { label: "⏱️ 10초 맞히기", disabled: off, on: () => startGame("sec10") },
-    { label: "🤖 가위바위보 서바이벌 (개인전)", cls: "gold", disabled: off, on: () => startGame("rpss") },
     { label: `🏆 종합 결과 발표 (${Object.keys(S.history || {}).length}게임)`, cls: "red", disabled: !Object.keys(S.history || {}).length, on: () => db.update("", { state: { phase: "overall", id: String(Date.now()) } }) }
   ];
 }
