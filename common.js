@@ -98,7 +98,7 @@ export function answerersOf(game, mode, n) {
 export function optionsOf(game, n) {
   if (game === "rps") return HAND_KEYS.map((k) => ({ key: k, icon: HANDS[k].icon, label: HANDS[k].name }));
   if (game === "oddeven") return [{ key: "odd", icon: "●", label: "홀" }, { key: "even", icon: "●●", label: "짝" }];
-  if (game === "cup") return ["1", "2", "3"].map((k) => ({ key: k, icon: "", label: `${k}번 컵` }));
+  if (game === "cup") return CUPS.map((c) => ({ ...c, icon: "" }));
   if (game === "nunchi") return (NUNCHI_QS[n - 1]?.opts || []).map((o, i) => ({ key: String(i), icon: "", label: o }));
   return [];
 }
@@ -343,10 +343,16 @@ export function computeGameResults(game, mode, players, rounds) {
 }
 
 // ---------- 픽셀 컵 (컵 아래 숨기기) ----------
+// 컵은 번호 대신 색깔로 구분해요
+export const CUPS = [
+  { key: "1", label: "빨간 컵", color: "#E2574C", tint: "#FBE1DE" },
+  { key: "2", label: "파란 컵", color: "#3D7DD8", tint: "#DDE8F8" },
+  { key: "3", label: "초록 컵", color: "#1FA38A", tint: "#D9F1EC" }
+];
 export function cupHtml(label, { lifted = false, ball = false, color = "#E2574C" } = {}) {
   // 엎어 놓은 컵 (위가 좁고 아래가 넓음)
   const g = ["...CCCC...", "..CCCCCC..", "..CWWWWC..", "..CCCCCC..", ".CCCCCCCC.", ".CCCCCCCC.", ".CWWWWWWC.", ".CCCCCCCC.", "CCCCCCCCCC", "CCCCCCCCCC", "DDDDDDDDDD"];
-  const pal = { C: color, W: "#FFFFFF", D: "#7A2A22" };
+  const pal = { C: color, W: "#FFFFFF", D: shade(color, 0.55) };
   let r = "";
   g.forEach((row, y) => [...row].forEach((c, x) => { if (c !== ".") r += `<rect x="${x + 1}" y="${y + 1}" width="1.02" height="1.02" fill="${pal[c]}"/>`; }));
   const ballSvg = `<svg class="cup-ball" viewBox="0 0 6 6" shape-rendering="crispEdges"><rect x="1" y="0" width="4" height="6" fill="#FFC83D"/><rect x="0" y="1" width="6" height="4" fill="#FFC83D"/><rect x="1" y="1" width="2" height="2" fill="#FFF3C4"/></svg>`;

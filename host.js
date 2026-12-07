@@ -339,7 +339,7 @@ function gameView() {
 
 // 보기 하나를 그림 (가위바위보 손 · 홀짝 · 컵 · 눈치 보기)
 function optionVisual(game, opt, { size = "m", lifted = false, ball = false } = {}) {
-  if (game === "cup") return cupHtml(opt.label, { lifted, ball });
+  if (game === "cup") return cupHtml(null, { lifted, ball, color: opt.color });   // 번호 없이 색깔로만
   if (game === "nunchi") return `<div class="opt-text ${size}">${esc(opt.label)}</div>`;
   return `<div class="opt-icon ${size}">${opt.icon}</div><div class="opt-label">${esc(opt.label)}</div>`;
 }
@@ -349,7 +349,7 @@ function promptOf(game, mode, n) {
   const who = answerersOf(game, mode, n).map(roleName).join("·");
   if (game === "rps") return { big: `${who}을 이겨라!`, sub: `이기면 <b>${n}점</b>` };
   if (game === "oddeven") return { big: `${who}의 선택은 홀? 짝?`, sub: `맞히면 <b>${n}점</b>` };
-  if (game === "cup") return { big: `${who}이 숨긴 공은 몇 번 컵?`, sub: `맞히면 <b>${n}점</b>` };
+  if (game === "cup") return { big: `${who}이 숨긴 공은 어느 컵?`, sub: `맞히면 <b>${n}점</b>` };
   return { big: `Q${n}. ${NUNCHI_QS[n - 1]?.q || ""}`, sub: rolePtsText("과 같으면", (x) => `<b>${x}</b>`) };
 }
 
@@ -411,6 +411,19 @@ async function revealRound() {
   await db.update("", up);
 }
 
+// 정답자 표시: 12명까지는 캐릭터와 이름을 크게, 그보다 많으면 과(팀)별 인원으로
+const WINNER_CHAR_MAX = 12;
+function winnersHtml(who) {
+  if (!who.length) return "";
+  if (who.length <= WINNER_CHAR_MAX) {
+    const size = who.length <= 4 ? "xl" : who.length <= 8 ? "l" : "m";
+    return `<div class="winners ${size}">${who.map((p) => personHtml(p.pid, p.name, p.team, "cheer")).join("")}</div>`;
+  }
+  const byTeam = TEAM_KEYS.map((k) => ({ k, n: who.filter((p) => p.team === k).length })).filter((t) => t.n);
+  return `<div class="team-counts">${byTeam.map((t) =>
+    `<div class="tc" style="--c:${TEAMS[t.k].color}"><span class="tc-name">${esc(TEAMS[t.k].name)}</span><b>${t.n}명</b></div>`).join("")}</div>`;
+}
+
 function choiceRevealView() {
   const st = S.state, n = st.round, game = st.game, roles = answerersOf(game, st.mode, n);
   const rd = R_(), ans = rd.ans || {}, staff = staffList();
@@ -420,7 +433,7 @@ function choiceRevealView() {
     const o = opts.find((x) => x.key === ans[r]);
     return `<div class="rps-ans pxbox">${holderHtml(r)}
       <div><div class="muted">${roleName(r)}의 선택${rd.auto?.[r] ? " (컴퓨터 대신)" : ""}</div>
-      ${o ? (game === "cup" ? `<div class="opt-text m">${esc(o.label)}</div>` : optionVisual(game, o, { size: "l" })) : `<div class="opt-text m">답 없음</div>`}</div></div>`;
+      ${o ? (game === "cup" ? `<div class="ans-cup" style="--cupw:clamp(64px,5.6vw,96px)">${cupHtml(null, { lifted: true, ball: true, color: o.color })}<span class="opt-text m" style="color:${o.color}">${esc(o.label)}</span></div>` : optionVisual(game, o, { size: "l" })) : `<div class="opt-text m">답 없음</div>`}</div></div>`;
   }).join("");
   const col = (o) => {
     const who = staff.filter((p) => rd.picks?.[p.pid] === o.key);
@@ -434,11 +447,12 @@ function choiceRevealView() {
       const tags = ROLE_KEYS.filter((k) => o.key === ans[k]).map((k) => `${ROLES[k].name} +${NUNCHI_PTS[k]}`);
       cls = pts > 0 ? "win" : "lose"; label = tags.length ? tags.join(" · ") : "0점";
     } else { cls = pts > 0 ? "win" : "lose"; label = pts > 0 ? `정답 +${pts}점` : "땡"; }
-    const isAnswerCup = game === "cup" && roles.some((r) => ans[r] === o.key);
-    return `<div class="rps-col ${cls}">
-      ${game === "cup" ? optionVisual("cup", o, { lifted: true, ball: isAnswerCup }) : optionVisual(game, o)}
+    // 컵 숨기기는 컵 그림·번호 대신 칸 전체를 컵 색깔로 칠해서 구분
+    const cupStyle = game === "cup" ? ` style="--cc:${o.color};--ct:${o.tint}"` : "";
+    return `<div class="rps-col ${cls} ${game === "cup" ? "cupcol" : ""}"${cupStyle}>
+      ${game === "cup" ? "" : optionVisual(game, o)}
       <div class="hc">${who.length}명</div><div class="hr">${label}</div>
-      ${cls === "win" ? `<div class="winners">${who.slice(0, 24).map((p) => personHtml(p.pid, p.name, p.team, "cheer")).join("")}${who.length > 24 ? `<span class="more">외 ${who.length - 24}명</span>` : ""}</div>` : ""}</div>`;
+      ${cls === "win" ? winnersHtml(who) : ""}</div>`;
   };
   const none = staff.filter((p) => !rd.picks?.[p.pid]).length;
   app.innerHTML = `<div class="rps">${header(" 결과")}

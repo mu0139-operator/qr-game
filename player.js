@@ -267,7 +267,7 @@ function choicePickView() {
     if (!$("opts")) return;
     const cur = mine();
     $("opts").innerHTML = opts.map((o) => {
-      const inner = game === "cup" ? cupHtml(o.label, { lifted: !!myRole && cur === o.key, ball: !!myRole && cur === o.key })
+      const inner = game === "cup" ? cupHtml(o.label, { lifted: !!myRole && cur === o.key, ball: !!myRole && cur === o.key, color: o.color })
         : game === "nunchi" ? `<b class="opt-t">${esc(o.label)}</b>`
         : `<span>${o.icon}</span>${esc(o.label)}`;
       return `<button class="hand-btn ${game} ${cur === o.key ? "on" : ""}" data-k="${o.key}">${inner}</button>`; }).join(""); document.querySelectorAll("#opts .hand-btn").forEach((b) => { b.onclick = () => { if (db.now() >= (st.endAt || 0)) return; sfx.pick(); db.set(path, b.dataset.k); }; }); const o = opts.find((x) => x.key === cur); if (o && $("hint")) $("hint").textContent = `'${o.label}' 골랐어요 · 바꾸려면 다시 누르세요`;
@@ -294,7 +294,7 @@ function choiceRevealView() {
   const isStaff = !!TEAMS[my.team];
   const pick = rd.picks?.[pid];
   const pts = isStaff ? scoreChoice(game, st.mode, n, ans, pick) : 0;
-  const vis = (o) => !o ? "—" : game === "cup" || game === "nunchi" ? esc(o.label) : o.icon;
+  const vis = (o) => !o ? "—" : game === "cup" ? `<span style="color:${o.color}">${esc(o.label)}</span>` : game === "nunchi" ? esc(o.label) : o.icon;
   let msg, cls = "idle", snd = null;
   if (!isStaff) msg = roles.includes(my.team) ? "답을 공개했어요!" : "결과를 확인하세요";
   else if (!pick) { msg = "이번 라운드는 안 냈어요"; snd = "lose"; }
