@@ -751,9 +751,9 @@ function overallView() {
     <div class="ov-body">
       <div class="podium">${slot(ov.teams[1])}${slot(ov.teams[0])}${slot(ov.teams[2])}</div>
       <div class="tbl ov-tbl"><h3>게임별 순위 점수 (1위 ${RANK_PTS[1]} · 2위 ${RANK_PTS[2]} · 3위 ${RANK_PTS[3]}점)</h3>
-        <div class="r head" style="grid-template-columns:1fr repeat(${ov.teams.length},5.2em)"><span>게임</span>${ov.teams.map((t) => `<b style="color:${TEAMS[t.key].color}">${esc(TEAMS[t.key].short)}</b>`).join("")}</div>
-        ${ov.games.map((g, i) => `<div class="r" style="grid-template-columns:1fr repeat(${ov.teams.length},5.2em)"><span>${esc(g.title)}</span>${ov.teams.map((t) => `<b>${t.per[i]}</b>`).join("")}</div>`).join("")}
-        <div class="r total" style="grid-template-columns:1fr repeat(${ov.teams.length},5.2em)"><span>합계</span>${ov.teams.map((t) => `<b>${t.total}</b>`).join("")}</div>
+        <div class="r head" style="grid-template-columns:minmax(9em,1fr) repeat(${ov.teams.length},${ov.teams.length > 3 ? 3.4 : 5.2}em)"><span>게임</span>${ov.teams.map((t) => `<b style="color:${TEAMS[t.key].color}">${esc(TEAMS[t.key].short)}</b>`).join("")}</div>
+        ${ov.games.map((g, i) => `<div class="r" style="grid-template-columns:minmax(9em,1fr) repeat(${ov.teams.length},${ov.teams.length > 3 ? 3.4 : 5.2}em)"><span>${esc(g.title)}</span>${ov.teams.map((t) => `<b>${t.per[i]}</b>`).join("")}</div>`).join("")}
+        <div class="r total" style="grid-template-columns:minmax(9em,1fr) repeat(${ov.teams.length},${ov.teams.length > 3 ? 3.4 : 5.2}em)"><span>합계</span>${ov.teams.map((t) => `<b>${t.total}</b>`).join("")}</div>
       </div></div>
   </div>`;
   sfx.drumroll(1.6);
