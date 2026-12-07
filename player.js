@@ -69,7 +69,10 @@ function render() {
   else lobbyView();
 }
 
+
+
 // ---------- 입장 ----------
+
 function joinView() {
   const cur = me() || {};
   let team = cur.team || "";
@@ -106,7 +109,10 @@ function joinView() {
   };
 }
 
+
+
 // ---------- 대기 ----------
+
 function lobbyView() {
   const m = me();
   if (!m) return;
@@ -127,7 +133,10 @@ function cdSound(left) {
   if (typeof v === "number") sfx.beep(); else if (v === "go") sfx.go();
 }
 
+
+
 // ---------- 100M 달리기 ----------
+
 let taps = 0, sent = 0, flushTimer = null, finished = false, finishSaved = false, raceId = "";
 function stopFlush() {
   if (flushTimer) { clearInterval(flushTimer); flushTimer = null; }
@@ -165,11 +174,17 @@ function raceView() {
       db.update("race", { [`pos/${pid}`]: RACE_M, [`finish/${pid}`]: t });
     } else if (!finished && taps !== sent) {
       sent = taps;
-      db.set(`race/pos/${pid}`, taps); } }, 100); tickFn = raceUpdate; upd = raceUpdate; raceUpdate(); }  function tap() { if (finished \vert{}\vert{} S.state.phase !== "race" \vert{}\vert{} db.now() < (S.state.startAt \vert{}\vert{} 0)) return; taps = Math.min(RACE_M, taps + 1); sfx.tap(); if (taps >= RACE_M) { finished = true; finishSaved = true; const t = Math.max(0, db.now() - (S.state.startAt \vert{}\vert{} 0)); sent = taps; sfx.goal(); db.update("race", { [`pos/${pid}`]: RACE_M, [`finish/${pid}`]: t }); } raceUpdate(); }  function raceUpdate() { const cdw = $("cdw"), runw = $("runw"), finw = $("finw"); if (!cdw) return; const left = (S.state.startAt \vert{}\vert{} 0) - db.now(); cdSound(left); const show = (el) => [cdw, runw, finw].forEach((x) => (x.style.display = x === el ? "flex" : "none")); if (finished \vert{}\vert{} S.race.finish?.[pid] != null) { finished = true; show(finw); const fin = S.race.finish \vert{}\vert{} {}; const mine = fin[pid]; if ($("ft")) $("ft").textContent = mine != null ? `기록 ${fmt(mine)}` : "기록 저장 중…";
+      db.set(`race/pos/${pid}`, taps); } }, 100); tickFn = raceUpdate; upd = raceUpdate; raceUpdate(); }  function tap() { if (finished || S.state.phase !== "race" || db.now() < (S.state.startAt || 0)) return; taps = Math.min(RACE_M, taps + 1); sfx.tap(); if (taps >= RACE_M) { finished = true; finishSaved = true; const t = Math.max(0, db.now() - (S.state.startAt || 0)); sent = taps; sfx.goal(); db.update("race", { [`pos/${pid}`]: RACE_M, [`finish/${pid}`]: t }); } raceUpdate(); }  function raceUpdate() { const cdw = $("cdw"), runw = $("runw"), finw = $("finw"); if (!cdw) return; const left = (S.state.startAt || 0) - db.now(); cdSound(left); const show = (el) => [cdw, runw, finw].forEach((x) => (x.style.display = x === el ? "flex" : "none")); if (finished || S.race.finish?.[pid] != null) { finished = true; show(finw); const fin = S.race.finish || {}; const mine = fin[pid]; if ($("ft")) $("ft").textContent = mine != null ? `기록 ${fmt(mine)}` : "기록 저장 중…";
     if (mine != null && $("fr")) {
       const rank = Object.values(fin).filter((t) => t < mine).length + 1;
-      $("fr").textContent = `지금까지 ${rank}등 · 결승 통과 ${Object.keys(fin).length}/${(S.race.roster \vert{}\vert{} []).length}명`; } } else if (left > 0) { show(cdw); if ($("cdn")) $("cdn").textContent = Math.ceil(left / 1000); } else { show(runw); if ($("mt")) $("mt").textContent = `${taps}m`;
-    if ($("me")) $("me").style.left = `${4 + (taps / RACE_M) * 86}\%`; } }  // ---------- 라운드형 게임 공통 ---------- function gameView() { const st = S.state; if (st.game === "sec10") return st.step === "setup" ? secSetupView() : st.step === "run" ? secRunView() : secRevealView(); if (st.game === "rpss") return st.step === "reveal" ? survRevealView() : survPickView(); return st.step === "reveal" ? choiceRevealView() : choicePickView(); }  // ---------- 가위바위보 서바이벌 (개인전) ---------- const amAlive = () => !!S.game?.alive?.[pid]; const aliveCount = () => Object.keys(S.game?.alive \vert{}\vert{} {}).length; function survPickView() { const st = S.state, n = st.round, my = me(); if (!my) return; const title = `🤖 가위바위보 서바이벌 · ROUND ${n}`;
+      $("fr").textContent = `지금까지 ${rank}등 · 결승 통과 ${Object.keys(fin).length}/${(S.race.roster || []).length}명`; } } else if (left > 0) { show(cdw); if ($("cdn")) $("cdn").textContent = Math.ceil(left / 1000); } else { show(runw); if ($("mt")) $("mt").textContent = `${taps}m`;
+    if ($("me")) $("me").style.left = `${4 + (taps / RACE_M) * 86}%`; } }
+
+// ---------- 라운드형 게임 공통 ----------
+function gameView() { const st = S.state; if (st.game === "sec10") return st.step === "setup" ? secSetupView() : st.step === "run" ? secRunView() : secRevealView(); if (st.game === "rpss") return st.step === "reveal" ? survRevealView() : survPickView(); return st.step === "reveal" ? choiceRevealView() : choicePickView(); }
+
+// ---------- 가위바위보 서바이벌 (개인전) ----------
+const amAlive = () => !!S.game?.alive?.[pid]; const aliveCount = () => Object.keys(S.game?.alive || {}).length; function survPickView() { const st = S.state, n = st.round, my = me(); if (!my) return; const title = `🤖 가위바위보 서바이벌 · ROUND ${n}`;
   if (!amAlive()) {
     const out = S.game?.elim?.[pid];
     shell(`<p class="msg pxtext">${esc(title)}</p>
@@ -187,7 +202,7 @@ function raceView() {
     <div class="hands n3" id="opts"></div>`);
   const paint = () => {
     if (!$("opts")) return;
-    $("opts").innerHTML = HAND_KEYS.map((h) => `<button class="hand-btn ${mine() === h ? "on" : ""}" data-k="${h}"><span>${HANDS[h].icon}</span>${HANDS[h].name}</button>`).join(""); document.querySelectorAll("#opts .hand-btn").forEach((b) => (b.onclick = () => { if (db.now() >= (st.endAt \vert{}\vert{} 0)) return; sfx.pick(); db.set(path, b.dataset.k); })); if (mine() && $("hint")) $("hint").textContent = `${HANDS[mine()].name}을(를) 냈어요 · 바꾸려면 다시 누르세요`;
+    $("opts").innerHTML = HAND_KEYS.map((h) => `<button class="hand-btn ${mine() === h ? "on" : ""}" data-k="${h}"><span>${HANDS[h].icon}</span>${HANDS[h].name}</button>`).join(""); document.querySelectorAll("#opts .hand-btn").forEach((b) => (b.onclick = () => { if (db.now() >= (st.endAt || 0)) return; sfx.pick(); db.set(path, b.dataset.k); })); if (mine() && $("hint")) $("hint").textContent = `${HANDS[mine()].name}을(를) 냈어요 · 바꾸려면 다시 누르세요`;
   };
   let lastSec = null;
   tickFn = () => {
@@ -248,7 +263,7 @@ function choicePickView() {
       const inner = game === "cup" ? cupHtml(o.label, { lifted: !!myRole && cur === o.key, ball: !!myRole && cur === o.key })
         : game === "nunchi" ? `<b class="opt-t">${esc(o.label)}</b>`
         : `<span>${o.icon}</span>${esc(o.label)}`;
-      return `<button class="hand-btn ${game} ${cur === o.key ? "on" : ""}" data-k="${o.key}">${inner}</button>`; }).join(""); document.querySelectorAll("#opts .hand-btn").forEach((b) => { b.onclick = () => { if (db.now() >= (st.endAt \vert{}\vert{} 0)) return; sfx.pick(); db.set(path, b.dataset.k); }; }); const o = opts.find((x) => x.key === cur); if (o && $("hint")) $("hint").textContent = `'${o.label}' 골랐어요 · 바꾸려면 다시 누르세요`;
+      return `<button class="hand-btn ${game} ${cur === o.key ? "on" : ""}" data-k="${o.key}">${inner}</button>`; }).join(""); document.querySelectorAll("#opts .hand-btn").forEach((b) => { b.onclick = () => { if (db.now() >= (st.endAt || 0)) return; sfx.pick(); db.set(path, b.dataset.k); }; }); const o = opts.find((x) => x.key === cur); if (o && $("hint")) $("hint").textContent = `'${o.label}' 골랐어요 · 바꾸려면 다시 누르세요`;
   };
   let lastSec = null;
   tickFn = () => {
@@ -289,7 +304,10 @@ function choiceRevealView() {
   if (snd) resultSoundTimer = setTimeout(() => sfx[snd]?.(), 1200);
 }
 
+
+
 // ---------- 10초 맞히기 ----------
+
 function secSetupView() {
   const st = S.state, n = st.round, my = me();
   if (!my) return;
@@ -378,7 +396,10 @@ function secRevealView() {
   if (isStaff) resultSoundTimer = setTimeout(() => (got ? sfx.win() : sfx.lose()), 1200);
 }
 
+
+
 // ---------- 결과 ----------
+
 function resultView() {
   const R = S.results;
   if (!R?.ranking) return shell(`<div class="card pxbox"><p class="msg">결과 집계 중…</p></div>`);
@@ -425,4 +446,23 @@ function overallView() {
   const medal = ["", "🥇", "🥈", "🥉"];
   shell(`<p class="big pxtext" style="font-size:36px">🏆 종합 결과</p>
     <div class="card pxbox"><p class="muted" style="margin:0">${ov.games.length}개 게임 순위 점수 합계</p>
-      ${ov
+      ${ov.teams.map((t) => `<p class="msg team-row ${t.key === myKey ? "mine" : ""}" style="--c:${TEAMS[t.key].color}">${medal[t.rank] || ""} ${t.rank}위 ${esc(t.name)} · ${t.total}점</p>`).join("")}</div>
+    <div class="hero">${personHtml(pid, m?.name || "", myKey, champ ? "cheer" : "idle")}</div>
+    ${TEAMS[myKey] ? `<div class="card pxbox"><p class="msg">${champ ? "우리 과 종합 우승! 🎉" : "모두 수고하셨어요!"}</p></div>` : ""}`);
+  resultSoundTimer = setTimeout(() => (champ ? sfx.fanfare() : sfx.goal()), 1700);
+}
+
+// 개인전 결과 (가위바위보 서바이벌)
+function soloResultView(R) {
+  const m = me();
+  const champs = R.champs || [];
+  const mine = (R.ranking || []).find((r) => r.pid === pid);
+  const won = mine?.rank === 1;
+  const names = champs.length > 3 ? `${champs.slice(0, 3).map((c) => c.name).join(", ")} 외 ${champs.length - 3}명` : champs.map((c) => c.name).join(", ");
+  shell(`<p class="big pxtext" style="font-size:40px">🏁 경기 종료</p>
+    <div class="card pxbox"><p class="muted" style="margin:0">가위바위보 서바이벌 · 개인전</p>
+      <p class="msg" style="font-size:24px;margin:8px 0">👑 ${champs.length > 1 ? "공동 우승" : "우승"} ${esc(names || "-")}</p></div>
+    <div class="hero">${personHtml(pid, m?.name || "", m?.team || "", won ? "cheer" : "idle")}</div>
+    <div class="card pxbox"><p class="msg">${!mine ? "수고하셨어요!" : won ? "축하해요! 최후의 생존자예요 🎉" : `${mine.out}라운드 탈락 · ${mine.rank}위`}</p></div>`);
+  resultSoundTimer = setTimeout(() => (won ? sfx.fanfare() : sfx.goal()), 300);
+}
