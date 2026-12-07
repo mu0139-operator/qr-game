@@ -13,6 +13,7 @@ const app = $("#app"), controls = $("#controls"), cdEl = $("#cd");
 
 const S = { state: { phase: "lobby" }, players: {}, race: {}, game: {}, results: null, history: {} };
 let viewKey = "", view = null;
+let resetArmed = false;
 
 // 소리 켜기/끄기 버튼
 const muteBtn = $("#mute");
@@ -27,8 +28,16 @@ muteBtn.onclick = () => {
 };
 paintMute();
 
+window.addEventListener("pointerdown", () => {
+  if (!isMuted() && S.state.phase === "lobby") bgm.start();
+}, { once: true });
+
 let knownPids = null;
-db.listen("state", (v) => { S.state = v || { phase: "lobby" }; render(); });
+db.listen("state", (v) => {
+  S.state = v || { phase: "lobby" };
+  if (S.state.phase !== "lobby") resetArmed = false;
+  render();
+});
 db.listen("players", (v) => {
   S.players = v || {};
   const ids = Object.keys(S.players);
@@ -65,7 +74,11 @@ function render(force = false) {
     : ph === "game" ? `game:${st.id}:${S.game.id === st.id}:${st.round}:${st.step}` : ph;
   if (ph !== "result") stopFireworks();
   if (ph !== "race") cdEl.innerHTML = "";
-  if (ph === "lobby") return lobbyView(key !== viewKey);
+  if (ph === "lobby") {
+    if (!isMuted()) bgm.start();
+    return lobbyView(key !== viewKey);
+  }
+  bgm.stop();
   if (!force && key === viewKey) return;
   viewKey = key;
   view = null;
@@ -86,6 +99,7 @@ function joinUrl() {
 
 function lobbyView(fresh) {
   const ps = plist();
+  if (!ps.length) resetArmed = false;
   if (fresh) {
     viewKey = "lobby";
     app.innerHTML = `<div class="lobby">
@@ -121,11 +135,11 @@ function lobbyView(fresh) {
       } else crowd.insertAdjacentHTML("beforeend", html);
     });
   }
-  let armed = false;
   const off = !ps.length;
   setControls([
-    { label: "참가자 초기화", cls: "ghost", on: (e) => {
-      if (!armed) { armed = true; e.target.textContent = "한 번 더 누르면 모두 내보내요"; e.target.classList.add("red"); return; }
+    { label: resetArmed ? "한 번 더 누르면 모두 내보내요" : "참가자 초기화", cls: resetArmed ? "ghost red" : "ghost", on: () => {
+      if (!resetArmed) { resetArmed = true; setControls(lobbyControls(ps)); return; }
+      resetArmed = false;
       db.update("", { players: null, race: null, game: null, results: null, history: null, state: { phase: "lobby" } });
     } },
     { label: "🏃 100M 달리기", cls: "gold", disabled: off, on: startRace },
@@ -143,6 +157,26 @@ function lobbyView(fresh) {
   const sb = $("#scoreboard");
   if (sb) sb.innerHTML = ov.games.length ? `<span class="sb-title">종합 점수 (${ov.games.length}게임)</span>` +
     ov.teams.map((t) => `<span class="count" style="--c:${TEAMS[t.key].color}">${t.name} ${t.total}점</span>`).join("") : "";
+}
+
+function lobbyControls(ps) {
+  const off = !ps.length;
+  return [
+    { label: resetArmed ? "한 번 더 누르면 모두 내보내요" : "참가자 초기화", cls: resetArmed ? "ghost red" : "ghost", on: () => {
+      if (!resetArmed) { resetArmed = true; setControls(lobbyControls(ps)); return; }
+      resetArmed = false;
+      db.update("", { players: null, race: null, game: null, results: null, history: null, state: { phase: "lobby" } });
+    } },
+    { label: "🏃 100M 달리기", cls: "gold", disabled: off, on: startRace },
+    { label: "✊ 청장님을 이겨라", disabled: off, on: () => startGame("rps", "boss") },
+    { label: "✋ 국장님을 이겨라", disabled: off, on: () => startGame("rps", "guk") },
+    { label: "⚪ 홀짝 맞히기", disabled: off, on: () => startGame("oddeven") },
+    { label: "🥤 컵 아래 숨기기", disabled: off, on: () => startGame("cup") },
+    { label: "👀 눈치 게임", disabled: off, on: () => startGame("nunchi") },
+    { label: "⏱️ 10초 맞히기", disabled: off, on: () => startGame("sec10") },
+    { label: "🤖 가위바위보 서바이벌 (개인전)", cls: "gold", disabled: off, on: () => startGame("rpss") },
+    { label: `🏆 종합 결과 발표 (${Object.keys(S.history || {}).length}게임)`, cls: "red", disabled: !Object.keys(S.history || {}).length, on: () => db.update("", { state: { phase: "overall", id: String(Date.now()) } }) }
+  ];
 }
 
 // ---------- 100M 달리기 ----------
