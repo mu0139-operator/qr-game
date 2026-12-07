@@ -6,7 +6,7 @@ import {
   historyKey, historyEntry, computeOverall, RANK_PTS, titleHtml, computeSurvival, ROBOT, HAND_KEYS
 } from "./common.js";
 import { ROOM_CODE } from "./firebase-config.js";
-import { sfx, isMuted, setMuted } from "./sound.js";
+import { sfx, isMuted, setMuted, bgm } from "./sound.js";
 
 const $ = (q) => document.querySelector(q);
 const app = $("#app"), controls = $("#controls"), cdEl = $("#cd");
@@ -17,7 +17,14 @@ let viewKey = "", view = null;
 // 소리 켜기/끄기 버튼
 const muteBtn = $("#mute");
 const paintMute = () => (muteBtn.textContent = isMuted() ? "🔇 소리 꺼짐" : "🔊 소리 켜짐");
-muteBtn.onclick = () => { setMuted(!isMuted()); paintMute(); if (!isMuted()) sfx.click(); };
+muteBtn.onclick = () => {
+  setMuted(!isMuted());
+  paintMute();
+  if (!isMuted()) {
+    sfx.click();
+    if (S.state.phase === "lobby") bgm.start();
+  }
+};
 paintMute();
 
 let knownPids = null;
