@@ -3,7 +3,7 @@ import {
   db, TEAMS, TEAM_KEYS, ROLES, ROLE_KEYS, RACE_M, TITLE_SUB, TITLE_MAIN,
   GAMES, NUNCHI_QS, NUNCHI_PTS, SEC10, gameTitle, answerersOf, optionsOf, scoreChoice, sec10RoundPts,
   beats, infoOf, personHtml, cupHtml, fmt, esc, store, computeOverall, titleHtml, HANDS, HAND_KEYS,
-  ROLE_LABEL, TEAM_WORD, rolePtsText
+  ROLE_LABEL, TEAM_WORD, rolePtsText, SOLO, staffPodium, computeOverallSolo
 } from "./common.js";
 import { sfx } from "./sound.js";
 
@@ -34,7 +34,7 @@ const me = () => S.players?.[pid] || null;
 const roleName = (r) => ROLES[r]?.name || "";
 const shell = (inner, top = true) => {
   const m = me();
-  app.innerHTML = `${top && m ? `<div class="top"><span>${ROLES[m.team] ? "👑 " : ""}${esc(m.name)} · ${esc(infoOf(m.team)?.name || "")}</span><span>${esc(TITLE_SUB)} 체육대회</span></div>` : ""}<div class="stage">${inner}</div>`;
+  app.innerHTML = `${top && m ? `<div class="top"><span>${ROLES[m.team] ? "👑 " : ""}${esc(m.name)} · ${esc(infoOf(m.team)?.name || "")}</span><span>${esc(TITLE_SUB)} ${esc(SOLO ? "송년회" : "체육대회")}</span></div>` : ""}<div class="stage">${inner}</div>`;
 };
 const $ = (id) => document.getElementById(id);
 const R_ = (n = S.state.round) => S.game?.rounds?.[`r${n}`] || {};
@@ -411,6 +411,7 @@ function resultView() {
   const R = S.results;
   if (!R?.ranking) return shell(`<div class="card pxbox"><p class="msg">결과 집계 중…</p></div>`);
   if (R.kind === "solo") return soloResultView(R);
+  if (SOLO) return podiumResultView(R);
   if (R.kind !== "race") return teamResultView(R);
   const m = me();
   const wl = R.winners || [];
@@ -430,6 +431,35 @@ function resultView() {
   resultSoundTimer = setTimeout(() => (iWon || myTeam?.rank === 1 ? sfx.fanfare() : sfx.goal()), 300);
 }
 
+// 개인전 결과 (송년회): 1·2·3위 사람 + 내 순위
+const medal = ["", "🥇", "🥈", "🥉"];
+function topLines(rows, scoreOf) {
+  const out = [];
+  [1, 2, 3].forEach((k) => {
+    const g = rows.filter((r) => r.prank === k);
+    if (!g.length) return;
+    const names = g.length > 3 ? `${g.slice(0, 3).map((x) => x.name).join(", ")} 외 ${g.length - 3}명` : g.map((x) => x.name).join(", ");
+    out.push(`<p class="msg team-row ${g.some((x) => x.pid === pid) ? "mine" : ""}" style="--c:#E9B92F">${medal[k]} ${k}위 ${esc(names)} <span class="muted">${esc(scoreOf(g[0]))}</span></p>`);
+  });
+  return out.join("");
+}
+function podiumResultView(R) {
+  const m = me();
+  const rows = staffPodium(R);
+  const race = R.kind === "race";
+  const scoreOf = (r) => (race ? fmt(r.t) : `${r.pts}점`);
+  const mine = rows.find((r) => r.pid === pid);
+  const won = mine && mine.prank <= 3;
+  const myLine = !mine ? (race && R.ranking.some((r) => r.pid === pid && r.t == null) ? "미완주 · 수고하셨어요!" : "수고하셨어요!")
+    : `내 순위 ${mine.prank}위 · ${scoreOf(mine)}${mine.prank === 1 ? " 🎉" : ""}`;
+  shell(`<p class="big pxtext" style="font-size:40px">🏁 경기 종료</p>
+    <div class="card pxbox"><p class="muted" style="margin:0">${esc(race ? "100M 달리기" : R.title || "")} 결과 · 개인전</p>
+      ${topLines(rows, scoreOf)}</div>
+    <div class="hero">${personHtml(pid, m?.name || "", m?.team || "", won ? "cheer" : "idle")}</div>
+    ${TEAMS[m?.team] ? `<div class="card pxbox"><p class="msg">${myLine}</p></div>` : ""}`);
+  resultSoundTimer = setTimeout(() => (won ? sfx.fanfare() : sfx.goal()), 300);
+}
+
 // 단체전 결과: 1·2·3위 과만 보여 줌
 function teamResultView(R) {
   const m = me();
@@ -446,6 +476,7 @@ function teamResultView(R) {
 
 // 종합 결과: 순위 점수 합계로 1·2·3위 과
 function overallView() {
+  if (SOLO) return overallSoloView();
   const m = me();
   const ov = computeOverall(S.history);
   const myKey = m?.team || "";
@@ -456,6 +487,21 @@ function overallView() {
       ${ov.teams.map((t) => `<p class="msg team-row ${t.key === myKey ? "mine" : ""}" style="--c:${TEAMS[t.key].color}">${medal[t.rank] || ""} ${t.rank}위 ${esc(t.name)} · ${t.total}점</p>`).join("")}</div>
     <div class="hero">${personHtml(pid, m?.name || "", myKey, champ ? "cheer" : "idle")}</div>
     ${TEAMS[myKey] ? `<div class="card pxbox"><p class="msg">${champ ? `우리 ${TEAM_WORD} 종합 우승! 🎉` : "모두 수고하셨어요!"}</p></div>` : ""}`);
+  resultSoundTimer = setTimeout(() => (champ ? sfx.fanfare() : sfx.goal()), 1700);
+}
+
+// 송년회 개인 종합
+function overallSoloView() {
+  const m = me();
+  const os = computeOverallSolo(S.history);
+  const rows = os.people.map((p) => ({ ...p, prank: p.rank }));
+  const mine = rows.find((r) => r.pid === pid);
+  const champ = mine?.prank === 1;
+  shell(`<p class="big pxtext" style="font-size:36px">🎁 종합 결과</p>
+    <div class="card pxbox"><p class="muted" style="margin:0">${os.games.length}개 게임 개인 점수 합계</p>
+      ${topLines(rows, (r) => `${r.total}점`)}</div>
+    <div class="hero">${personHtml(pid, m?.name || "", m?.team || "", champ ? "cheer" : "idle")}</div>
+    ${TEAMS[m?.team] ? `<div class="card pxbox"><p class="msg">${mine ? `내 종합 ${mine.prank}위 · ${mine.total}점${champ ? " 🎉" : ""}` : "모두 수고하셨어요!"}</p></div>` : ""}`);
   resultSoundTimer = setTimeout(() => (champ ? sfx.fanfare() : sfx.goal()), 1700);
 }
 

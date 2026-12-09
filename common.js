@@ -21,6 +21,20 @@ const VARIANTS = {
       guk:  { name: "국장님", short: "국", color: "#D08A1E", pts: 3 }
     }
   },
+  // 송년회 버전: 모든 게임이 개인전. 10초·홀짝·컵은 예비 게임으로 뒤에
+  party: {
+    sub: "성실납세지원국", main: "송년회 이벤트 게임", room: "PARTY26", solo: true, bg: "assets/bg-party.jpg",
+    order: ["race", "rps-boss", "rps-guk", "nunchi", "rpss"], spare: ["sec10", "oddeven", "cup"],
+    teams: {
+      bugas:  { name: "부가가치세과", short: "부가", color: "#1FA38A" },
+      somok:  { name: "소득재산세과", short: "소득재산", color: "#3D7DD8" },
+      beopin: { name: "법인세과",     short: "법인", color: "#E2574C" }
+    },
+    roles: {
+      boss: { name: "청장님", short: "청", color: "#8E5BD0", pts: 5 },
+      guk:  { name: "국장님", short: "국", color: "#D08A1E", pts: 3 }
+    }
+  },
   beopin: {
     sub: "법인세과", room: "BEOPIN26",
     teams: {
@@ -38,7 +52,12 @@ export const VARIANT = VARIANTS[params.get("v")] ? params.get("v") : "default";
 const CFG = VARIANTS[VARIANT];
 
 export const TITLE_SUB = CFG.sub;
-export const TITLE_MAIN = "모바일 체육대회";
+export const TITLE_MAIN = CFG.main || "모바일 체육대회";
+export const SOLO = !!CFG.solo;          // true면 모든 게임을 개인전으로 집계·시상
+export const GAME_ORDER = CFG.order || null;   // 게임 순서 (없으면 기본 순서)
+export const GAME_SPARE = CFG.spare || [];     // 예비 게임
+if (CFG.main && typeof document !== "undefined") document.title = document.title.replace(/.*?모바일 체육대회/, `${CFG.sub} ${CFG.main}`);
+if (CFG.bg && typeof document !== "undefined") document.documentElement.style.setProperty("--bg-img", `url("${CFG.bg}")`);
 export const RACE_M = 100;               // 100번 누르면 100m = 결승
 
 export const TEAMS = CFG.teams;
@@ -368,8 +387,27 @@ export const historyKey = (game, mode) => (game === "rps" ? `rps-${mode}` : game
 // 게임 결과 하나를 종합 집계용으로 줄여서 저장
 export const historyEntry = (R) => ({
   title: R.kind === "race" ? "100M 달리기" : R.title, at: Date.now(),
-  teams: Object.fromEntries((R.teams || []).map((t) => [t.key, t.rank]))
+  teams: Object.fromEntries((R.teams || []).map((t) => [t.key, t.rank])),
+  people: Object.fromEntries(staffPodium(R).filter((r) => r.prank <= 3).map((r) => [r.pid, { r: r.prank, n: r.name, t: r.team }]))
 });
+// 개인 순위 (직원만, 청장님·국장님 제외). 원래 순위의 동점을 그대로 살려 1·2·3위를 다시 매김
+export function staffPodium(R) {
+  const rows = (R?.ranking || []).filter((r) => TEAMS[r.team] && r.rank != null);
+  rows.forEach((r, i) => (r.prank = i > 0 && r.rank === rows[i - 1].rank ? rows[i - 1].prank : i + 1));
+  return rows;
+}
+// 개인 종합 (송년회 버전): 게임마다 1위 3점 · 2위 2점 · 3위 1점
+export function computeOverallSolo(history) {
+  const games = Object.entries(history || {}).sort((a, b) => a[1].at - b[1].at);
+  const map = {};
+  games.forEach(([, g]) => Object.entries(g.people || {}).forEach(([pid, x]) => {
+    const p = map[pid] || (map[pid] = { pid, name: x.n, team: x.t, total: 0, wins: 0 });
+    p.total += RANK_PTS[x.r] || 0; if (x.r === 1) p.wins++;
+  }));
+  const people = Object.values(map).sort((a, b) => b.total - a.total || b.wins - a.wins);
+  people.forEach((p, i) => (p.rank = i > 0 && p.total === people[i - 1].total && p.wins === people[i - 1].wins ? people[i - 1].rank : i + 1));
+  return { games: games.map(([k, g]) => ({ key: k, title: g.title })), people };
+}
 export function computeOverall(history) {
   const games = Object.entries(history || {}).sort((a, b) => a[1].at - b[1].at);
   const teams = TEAM_KEYS.map((key) => {
@@ -410,6 +448,19 @@ const TROPHY = pixelSvg([
   "..BLLLLLLLB..",
   "..BBBBBBBBB.."
 ], { Y: "#FFC83D", W: "#FFF6C9", D: "#D9961B", B: "#8A5A2B", L: "#B07A44" }, { cls: "trophy" });
+const GIFT = pixelSvg([
+  "...GG.GG...",
+  "..G..G..G..",
+  "...GGGGG...",
+  "RRRRRGRRRRR",
+  "RWRRRGRRRRR",
+  "RRRRRGRRRRR",
+  ".RRRRGRRRR.",
+  ".RWRRGRRRR.",
+  ".RRRRGRRRR.",
+  ".RRRRGRRRR.",
+  ".DDDDGDDDD."
+], { G: "#FFC83D", R: "#E2574C", W: "#FFB3A8", D: "#A8332A" }, { cls: "trophy" });
 const SPARK = pixelSvg(["..W..", "..W..", "WWYWW", "..W..", "..W.."], { W: "#FFFFFF", Y: "#FFE27A" }, { outline: false, cls: "spark" });
 
 // 꾸민 대회 타이틀: 리본 + 글자마다 색이 다른 물결 글씨 + 트로피 + 반짝이
@@ -422,7 +473,7 @@ export function titleHtml() {
     .map(([x, y], k) => `<i class="spk" style="left:${x}%;top:${y}%;--d:${k * 0.37}s">${SPARK}</i>`).join("");
   return `<div class="fancy-title">
     <div class="ribbon"><span>${esc(TITLE_SUB)}</span></div>
-    <h1 class="main title-wave">${TROPHY}<span class="word">${chars}</span>${TROPHY}</h1>
+    <h1 class="main title-wave">${SOLO ? GIFT : TROPHY}<span class="word">${chars}</span>${SOLO ? GIFT : TROPHY}</h1>
     ${sparks}</div>`;
 }
 

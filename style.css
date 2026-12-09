@@ -51,7 +51,7 @@ img, .pixel { image-rendering: pixelated; }
 
 /* ---------- 배경 그림 ---------- */
 .scene { position: fixed; inset: 0; z-index: 0; overflow: hidden;
-  background: url("assets/bg-sports.png") center bottom / cover no-repeat; image-rendering: pixelated; }
+  background: var(--bg-img, url("assets/bg-sports.png")) center bottom / cover no-repeat; image-rendering: pixelated; }
 
 /* ---------- 픽셀 캐릭터 ---------- */
 .person { position: relative; width: var(--pw, 64px); display: flex; flex-direction: column; align-items: center; }

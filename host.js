@@ -4,7 +4,7 @@ import {
   GAMES, CHOICE_GAMES, NUNCHI_QS, NUNCHI_PTS, SEC10, gameTitle, answerersOf, optionsOf, scoreChoice, sec10RoundPts,
   HANDS, beats, infoOf, personHtml, cupHtml, fmt, esc, computeResults, computeGameResults,
   historyKey, historyEntry, computeOverall, RANK_PTS, titleHtml, computeSurvival, ROBOT, HAND_KEYS,
-  VARIANT, ROLE_LABEL, TEAM_WORD, rolePtsText
+  VARIANT, ROLE_LABEL, TEAM_WORD, rolePtsText, SOLO, GAME_ORDER, GAME_SPARE, staffPodium, computeOverallSolo
 } from "./common.js";
 import { ROOM_CODE } from "./firebase-config.js";
 import { sfx, isMuted, setMuted, bgm } from "./sound.js";
@@ -154,29 +154,41 @@ function lobbyView(fresh) {
   setControls(lobbyControls(ps));
   // 오른쪽 '게임 순서' 목록 (끝난 게임은 ✔, 다음 차례는 강조)
   const order = gameOrder();
-  const next = order.find((g) => !S.played?.[g.key]);
+  const next = order.find((g) => !g.spare && !S.played?.[g.key]);
   const off = !ps.length;
   $("#order").innerHTML = `<div class="order-title">게임 순서</div><div class="order-hint">${off ? "참가자가 들어오면 시작할 수 있어요" : "누르면 게임이 시작돼요"}</div><ol class="${off ? "off" : ""}">` + order.map((g, i) => {
     const done = !!S.played?.[g.key];
-    return `<li data-i="${i}" class="${done ? "done" : g.key === next?.key ? "next" : ""}"><span class="no">${done ? "✔" : i + 1}</span><span class="nm">${g.icon} ${esc(g.name)}${g.solo ? `<small>개인전</small>` : ""}</span></li>`;
+    const head = g.spare && !order[i - 1]?.spare ? `</ol><div class="order-title sub spare">예비 게임</div><ol class="${off ? "off" : ""}">` : "";
+    return `${head}<li data-i="${i}" class="${done ? "done" : g.key === next?.key ? "next" : ""}"><span class="no">${done ? "✔" : g.spare ? "예" : i + 1}</span><span class="nm">${g.icon} ${esc(g.name)}${g.solo ? `<small>개인전</small>` : ""}</span></li>`;
   }).join("") + `</ol>`;
   // 종합 점수 현황 (로비 상단)
   const ov = computeOverall(S.history);
   const sb = $("#scoreboard");
+  if (SOLO) {   // 송년회: 개인 점수 TOP 5
+    const os = computeOverallSolo(S.history);
+    if (sb) sb.innerHTML = os.people.length ? `<div class="order-title sub">개인 점수 TOP 5</div>` +
+      os.people.slice(0, 5).map((p) => `<div class="sb-row" style="--c:${TEAMS[p.team]?.color || "#999"}"><span>${p.rank}위 ${esc(p.name)}</span><b>${p.total}점</b></div>`).join("") : "";
+    return;
+  }
   if (sb) sb.innerHTML = ov.games.length ? `<div class="order-title sub">종합 점수</div>` +
     ov.teams.map((t) => `<div class="sb-row" style="--c:${TEAMS[t.key].color}"><span>${t.rank}위 ${esc(t.name)}</span><b>${t.total}점</b></div>`).join("") : "";
 }
 
+// 게임 순서 목록: 버전 설정(GAME_ORDER)이 있으면 그 순서, 예비 게임(GAME_SPARE)은 아래에 따로
 function gameOrder() {
-  return [
+  const all = [
     { key: "race", icon: "🏃", name: "100M 달리기", run: startRace },
     ...ROLE_KEYS.map((k, i) => ({ key: historyKey("rps", k), icon: i ? "✋" : "✊", name: `${ROLES[k].name}을 이겨라`, run: () => startGame("rps", k) })),
     { key: "oddeven", icon: "⚪", name: "홀짝 맞히기", run: () => startGame("oddeven") },
     { key: "cup", icon: "🥤", name: "컵 아래 숨기기", run: () => startGame("cup") },
     { key: "nunchi", icon: "👀", name: "눈치 게임", run: () => startGame("nunchi") },
     { key: "sec10", icon: "⏱️", name: "10초 맞히기", run: () => startGame("sec10") },
-    { key: "rpss", icon: "🤖", name: "가위바위보 서바이벌", solo: true, run: () => startGame("rpss") }
+    { key: "rpss", icon: "🤖", name: "가위바위보 서바이벌", solo: !SOLO, run: () => startGame("rpss") }
   ];
+  const pick = (keys) => keys.map((k) => all.find((g) => g.key === k)).filter(Boolean);
+  const main = GAME_ORDER ? pick(GAME_ORDER) : all;
+  const spare = pick(GAME_SPARE).map((g) => ({ ...g, spare: true }));
+  return [...main, ...spare];
 }
 
 function lobbyControls(ps) {
@@ -693,7 +705,7 @@ function survRevealView() {
 
 async function finishSurvival() {
   const results = computeSurvival(S.players, S.game);
-  await db.update("", { results, "played/rpss": true, state: { phase: "result", id: S.state.id } });
+  await db.update("", { results, "played/rpss": true, ...(SOLO ? { "history/rpss": historyEntry(results) } : {}), state: { phase: "result", id: S.state.id } });
 }
 
 // 개인전 결과: 우승자 + 개인 순위 (과 종합 점수에는 넣지 않음)
@@ -725,6 +737,7 @@ function resultView() {
   const R = S.results;
   if (!R?.ranking) { app.innerHTML = ""; viewKey = ""; return; }   // 결과 데이터가 다 도착할 때까지 기다림
   if (R.kind === "solo") return soloResultView(R);
+  if (SOLO) return podiumResultView(R);              // 송년회: 모든 게임 개인 시상
   if (R.kind !== "race") return teamResultView(R);   // 100M 달리기 외 게임은 단체전 결과만
   const w = R.winners || [], top = R.teams?.[0];
   const topTeams = (R.teams || []).filter((t) => t.rank === 1);
@@ -757,6 +770,66 @@ function resultView() {
   ]);
 }
 
+// 개인전 결과 (송년회): 1·2·3위 사람 시상대 + 4~10위
+function personPodium(groups, scoreOf) {
+  const slot = (g, place) => {
+    if (!g) return `<div class="pod empty"></div>`;
+    const c = ["", "#E9B92F", "#9AA6B8", "#C47A3C"][place];
+    const names = g.length > 3 ? `${g.slice(0, 3).map((x) => x.name).join(", ")} 외 ${g.length - 3}명` : g.map((x) => x.name).join(", ");
+    return `<div class="pod p${place}">
+      <div class="pod-people">${g.slice(0, 6).map((m) => personHtml(m.pid, m.name, m.team, place === 1 ? "cheer" : "idle")).join("")}</div>
+      <div class="pod-name" style="--c:${c}">${esc(names)}</div>
+      <div class="pod-score">${esc(scoreOf(g[0]))}</div>
+      <div class="pod-blk" style="--c:${c}"><span>${place}위</span></div></div>`;
+  };
+  return `<div class="podium">${slot(groups[2], 2)}${slot(groups[1], 1)}${slot(groups[3], 3)}</div>`;
+}
+const groupBy = (rows) => { const g = {}; rows.forEach((r) => (g[r.prank] = g[r.prank] || []).push(r)); return g; };
+
+function podiumResultView(R) {
+  const rows = staffPodium(R);
+  const groups = groupBy(rows.filter((r) => r.prank <= 3));
+  const race = R.kind === "race";
+  const scoreOf = (r) => (race ? fmt(r.t) : `${r.pts}점`);
+  const firsts = (groups[1] || []).map((r) => r.name);
+  const head = firsts.length > 3 ? `${firsts.slice(0, 3).join(", ")} 외 ${firsts.length - 3}명` : firsts.join(", ");
+  const rest = rows.filter((r) => r.prank > 3 && r.prank <= 10);
+  const icon = race ? "🏃" : GAMES[R.game]?.icon || "";
+  app.innerHTML = `<div class="result team-result">
+    <span class="kicker">${icon} ${esc(race ? "100M 달리기" : R.title || "")} 결과 · 개인전</span>
+    <div class="headline pxtext">1위 ${esc(head || "-")}</div>
+    ${personPodium(groups, scoreOf)}
+    ${rest.length ? `<div class="rest-strip">${rest.map((r) => `<span><b>${r.prank}위</b> ${esc(r.name)} <i>${esc(scoreOf(r))}</i></span>`).join("")}</div>` : ""}
+  </div>`;
+  celebrate();
+  setControls([
+    { label: "로비로", cls: "ghost", on: () => db.update("", { state: { phase: "lobby" } }) },
+    { label: "🔁 다시 하기", on: () => (race ? startRace() : startGame(R.game, R.mode)) }
+  ]);
+}
+
+// 송년회 개인 종합 결과
+function overallSoloView() {
+  const os = computeOverallSolo(S.history);
+  const rows = os.people.map((p) => ({ ...p, prank: p.rank }));
+  const groups = groupBy(rows.filter((r) => r.prank <= 3));
+  const firsts = (groups[1] || []).map((r) => r.name);
+  const head = firsts.length > 3 ? `${firsts.slice(0, 3).join(", ")} 외 ${firsts.length - 3}명` : firsts.join(", ");
+  app.innerHTML = `<div class="result team-result overall">
+    <span class="kicker">🎁 ${esc(TITLE_SUB)} ${esc(TITLE_MAIN)} 종합 결과 · 개인</span>
+    <div class="headline pxtext">종합 1위 ${esc(head || "-")}</div>
+    <div class="ov-body">
+      ${personPodium(groups, (r) => `${r.total}점 · 1위 ${r.wins}회`)}
+      <div class="tbl ov-tbl"><h3>개인 종합 TOP 10 (게임마다 1위 ${RANK_PTS[1]} · 2위 ${RANK_PTS[2]} · 3위 ${RANK_PTS[3]}점)</h3>
+        ${rows.slice(0, 10).map((r) => `<div class="r" style="grid-template-columns:3.4em 1fr 4.6em 5.6em"><span>${r.rank}위</span><span>${esc(r.name)} <span class="muted">${esc(TEAMS[r.team]?.short || "")}</span></span><b>${r.total}점</b><span class="muted">1위 ${r.wins}회</span></div>`).join("") || `<div class="r"><span>아직 기록이 없어요</span></div>`}
+        <div class="muted" style="margin-top:8px">${os.games.length}개 게임 집계: ${esc(os.games.map((g) => g.title).join(" · "))}</div>
+      </div></div>
+  </div>`;
+  sfx.drumroll(1.6);
+  setTimeout(() => { sfx.fanfare(); startFireworks(14000); }, 1650);
+  setControls([{ label: "로비로", cls: "ghost", on: () => db.update("", { state: { phase: "lobby" } }) }]);
+}
+
 // 단체전 결과 (1·2·3위 과 시상대)
 function teamResultView(R) {
   const teams = R.teams || [];
@@ -784,6 +857,7 @@ function teamResultView(R) {
 
 // ---------- 종합 결과 (순위 점수 합계) ----------
 function overallView() {
+  if (SOLO) return overallSoloView();
   const ov = computeOverall(S.history);
   const champs = ov.teams.filter((t) => t.rank === 1).map((t) => t.name).join(", ") || "-";
   const slot = (t) => {
