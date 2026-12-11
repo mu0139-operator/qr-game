@@ -6,11 +6,12 @@ import {
   ROLE_LABEL, TEAM_WORD, rolePtsText, SOLO, staffPodium, computeOverallSolo,
   TITLE_FULL, SEC10_FIXED, RANK_PTS, FINAL, PRELIM, qualifiers
 ,
-  MOLE, MOLE_PTS, moleSchedule, MOLE_SVG, GOLD_SVG, BOMB_SVG
-} from "./common.js?v=2612112039";
+  MOLE, MOLE_PTS, moleSchedule, MOLE_SVG, GOLD_SVG, BOMB_SVG,
+  BALLOON, balloonScore, BALLOON_SVG, TUG, TUG_SIDES
+} from "./common.js?v=2612112059";
 const raceName = () => S.race.title || "100M 달리기";
-import { sfx } from "./sound.js?v=2612112039";
-import { reloadIfOutdated } from "./common.js?v=2612112039";
+import { sfx } from "./sound.js?v=2612112059";
+import { reloadIfOutdated } from "./common.js?v=2612112059";
 
 const app = document.getElementById("app");
 let pid = store("pid");
@@ -24,7 +25,8 @@ db.listen("state", (v) => {
   if (S.state.phase !== "race") stopFlush();
   render();
 });
-db.listen("meta/ver", (v) => reloadIfOutdated(v));   // 진행 화면이 더 새 버전이면 자동 새로 고침
+db.listen("meta/ver", (v) => reloadIfOutdated(v));
+db.listen("tug/pos", (v) => { S.tugPos = v || 0; });   // 줄다리기 밧줄 위치 (진행 화면이 0.25초마다 알려 줘요)   // 진행 화면이 더 새 버전이면 자동 새로 고침
 db.listen("players", (v) => { S.players = v || {}; render(); });
 // 다른 사람들의 위치(race/pos)는 받지 않아요. 60명이 동시에 달려도 폰이 버벅이지 않게
 // 출발 정보(id·참가자 명단)와 골인 기록만 받아요.
@@ -389,8 +391,121 @@ function moleView() {
   loop();
 }
 
+// ---------- 풍선 터뜨리기 ----------
+let blState = null, blTimer = null;
+function balloonView() {
+  const st = S.state, n = st.round;
+  const tot = S.game?.total?.[pid] || 0;
+  if (st.step === "setup") {
+    return shell(`<p class="big pxtext" style="font-size:38px">🎈 풍선 터뜨리기</p>
+      <div class="card pxbox"><p class="msg">ROUND ${n} / ${BALLOON.rounds}</p>
+        <p class="muted">화면을 눌러 풍선을 부풀리다가 <b>멈춤</b>!<br>터지는 크기는 모두 같아요 · 터지면 0점<br>내 합계 ${tot}점</p></div>
+      <div class="hero"><div style="width:120px">${BALLOON_SVG}</div></div>`);
+  }
+  if (st.step === "reveal") {
+    const rd = S.game?.rounds?.[`r${n}`] || {};
+    const mine = rd.scores?.[pid];
+    upd = () => balloonView();
+    return shell(`<p class="big pxtext" style="font-size:38px">🎈 ROUND ${n} 공개</p>
+      <div class="card pxbox"><p class="muted" style="margin:0">터지는 지점</p><p class="big pxtext" style="font-size:56px;margin:4px 0;color:#E2574C">${rd.popAt ?? "?"}%</p></div>
+      <div class="card pxbox"><p class="msg">${mine == null ? "이번 라운드는 참여하지 않았어요" : mine === 0 ? "펑! 이번 라운드 0점" : `이번 라운드 ${mine}점`}</p><p class="muted">내 합계 ${tot}점</p></div>`);
+  }
+  // run
+  if (!blState || blState.key !== `${st.id}:${n}`) blState = { key: `${st.id}:${n}`, s: 0, st: "live", sent: null };
+  const b = blState;
+  shell(`<div class="mole-top"><span class="pxtext" id="bls">0%</span><span class="pxtext" id="blt"></span></div>
+    <div class="bl-pump" id="blp"><div class="bl-ph" id="blb">${BALLOON_SVG}</div><div class="bl-ph-boom" id="blx">💥 펑!</div></div>
+    <button class="btn gold bl-stop" id="blstop">✋ 멈춤 (지금 크기로 확정)</button>
+    <div class="mole-cd pxtext" id="mcd"></div>`);
+  const send = () => { if (b.sent !== `${b.s}${b.st}`) { b.sent = `${b.s}${b.st}`; db.set(`balloon/r${n}/${pid}`, { s: Math.round(b.s * 10) / 10, st: b.st }); } };
+  const live = () => { const el = db.now() - st.startAt; return el >= 0 && el < BALLOON.sec * 1000 && b.st === "live"; };
+  $("blp").addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    if (!live()) return;
+    b.s = Math.min(100, b.s + BALLOON.step);
+    if (b.s >= st.popAt) { b.st = "pop"; sfx.pop(); navigator.vibrate?.(200); send(); }
+    else sfx.tap();
+    paint();
+  });
+  $("blstop").addEventListener("click", () => { if (!live() || b.s <= 0) return; b.st = "stop"; sfx.stop(); send(); paint(); });
+  const paint = () => {
+    const el = db.now() - st.startAt;
+    const cd = $("mcd"); if (!cd) return;
+    cd.textContent = el < 0 ? Math.ceil(-el / 1000) : el < 600 ? "시작!" : ""; cd.style.display = cd.textContent ? "" : "none";
+    if (el < 0) cdSound(-el);
+    $("blt").textContent = el < 0 ? "" : `${Math.max(0, Math.ceil((BALLOON.sec * 1000 - el) / 1000))}초`;
+    $("blb").style.transform = `scale(${0.3 + (b.s / 100) * 0.9})`;
+    $("blb").style.visibility = b.st === "pop" ? "hidden" : "";
+    $("blx").style.display = b.st === "pop" ? "grid" : "none";
+    $("bls").textContent = b.st === "pop" ? "0점" : `${Math.floor(b.s)}%${b.st === "stop" ? " 확정" : ""}`;
+    const done = b.st !== "live" || el >= BALLOON.sec * 1000;
+    $("blstop").disabled = done || el < 0;
+    $("blstop").textContent = b.st === "stop" ? `✅ ${Math.floor(b.s)}%로 확정!` : b.st === "pop" ? "😱 터졌어요" : el >= BALLOON.sec * 1000 ? `⏰ 끝! ${Math.floor(b.s)}%` : "✋ 멈춤 (지금 크기로 확정)";
+  };
+  clearInterval(blTimer);
+  blTimer = setInterval(() => {
+    if (!document.getElementById("blp") || S.state.id !== st.id || S.state.round !== n || S.state.step !== "run") { clearInterval(blTimer); blTimer = null; send(); return; }
+    paint(); send();
+  }, 150);
+  paint();
+}
+
+// ---------- 줄다리기 ----------
+let tugState = null, tugTimer = null;
+function tugView() {
+  const st = S.state, m = me();
+  const sd = S.game?.sides?.[pid];
+  const side = TUG_SIDES[sd];
+  if (!side) return shell(`<div class="card pxbox"><p class="msg">🪢 줄다리기</p><p class="muted">이번 경기는 응원해 주세요!</p></div>`);
+  const mates = Object.values(S.game.sides || {}).filter((x) => x === sd).length;
+  if (st.step === "setup") {
+    upd = () => tugView();
+    return shell(`<p class="big pxtext" style="font-size:38px">🪢 줄다리기</p>
+      <div class="card pxbox" style="background:${side.color};color:#fff"><p class="big pxtext" style="font-size:54px;margin:6px 0">${side.name}</p><p>우리 팀 ${mates}명</p></div>
+      <div class="card pxbox"><p class="msg">왼발·오른발을 번갈아 빠르게!</p><p class="muted">같은 쪽을 연달아 누르면 안 당겨져요</p></div>
+      <div class="hero">${personHtml(pid, m.name, m.team, "idle")}</div>`);
+  }
+  if (!tugState || tugState.id !== st.id) tugState = { id: st.id, taps: 0, sent: null, last: "", at: 0 };
+  const t = tugState;
+  shell(`<div class="tug-ph-top" style="--c:${side.color}"><span class="pxtext">${side.name}</span><span class="pxtext" id="tgt"></span></div>
+    <div class="tug-bar"><span class="tb-l" style="background:${TUG_SIDES.blue.color}">청</span><div class="tb-track"><i class="tb-knot" id="tgk"></i></div><span class="tb-r" style="background:${TUG_SIDES.red.color}">홍</span></div>
+    <p class="pxtext" id="tgc" style="color:#fff;text-shadow:3px 3px 0 #1D2433;font-size:26px;margin:4px 0">0걸음</p>
+    <div class="pads"><button class="pad lr" id="tgL" style="--gold:${side.color}"><b>👟</b><span>왼발</span></button><button class="pad lr" id="tgR" style="--gold:${side.color}"><b>👟</b><span>오른발</span></button></div>
+    <div class="mole-cd pxtext" id="mcd"></div>`);
+  const mark = () => { $("tgL")?.classList.toggle("next", t.last !== "L"); $("tgR")?.classList.toggle("next", t.last !== "R"); };
+  const press = (s) => {
+    const el = db.now() - st.startAt, now = performance.now();
+    if (el < 0 || el > TUG.sec * 1000 || s === t.last || now - t.at < 66) return;   // 번갈아 + 속도 상한 (달리기와 같은 반칙 방지)
+    t.last = s; t.at = now; t.taps++;
+    sfx.tap(); mark();
+    $("tgc").textContent = `${t.taps}걸음`;
+  };
+  $("tgL").addEventListener("pointerdown", (e) => { e.preventDefault(); press("L"); });
+  $("tgR").addEventListener("pointerdown", (e) => { e.preventDefault(); press("R"); });
+  mark();
+  clearInterval(tugTimer);
+  tugTimer = setInterval(() => {
+    if (!document.getElementById("tgk") || S.state.id !== st.id) { clearInterval(tugTimer); tugTimer = null; return; }
+    const el = db.now() - st.startAt;
+    const cd = $("mcd"); cd.textContent = el < 0 ? Math.ceil(-el / 1000) : el < 600 ? "당겨!" : ""; cd.style.display = cd.textContent ? "" : "none";
+    if (el < 0) cdSound(-el);
+    $("tgt").textContent = el < 0 ? "" : `${Math.max(0, Math.ceil((TUG.sec * 1000 - el) / 1000))}초`;
+    $("tgk").style.left = `${50 + (S.tugPos || 0) * 45}%`;
+    if (t.sent !== t.taps) { t.sent = t.taps; db.set(`tug/taps/${pid}`, t.taps); }
+  }, 200);
+}
+function tugResultPhone(R) {
+  const m = me();
+  const mine = R.ranking.find((r) => r.pid === pid);
+  const w = R.winner, win = mine && (w === "draw" || mine.side === w);
+  shell(`<p class="big pxtext" style="font-size:40px">🪢 ${w === "draw" ? "무승부!" : `${TUG_SIDES[w].name} 승리!`}</p>
+    <div class="hero">${personHtml(pid, m?.name || "", m?.team || "", win ? "cheer" : "idle")}</div>
+    <div class="card pxbox"><p class="msg">${!mine ? "응원 고마워요!" : w === "draw" ? "막상막하였어요!" : win ? "🎉 우리 팀 승리!" : "아쉽게 졌어요!"}</p>${mine ? `<p class="muted">내 걸음 ${mine.pts}걸음</p>` : ""}</div>`);
+  resultSoundTimer = setTimeout(() => (win ? sfx.fanfare() : sfx.goal()), 300);
+}
+
 // ---------- 라운드형 게임 공통 ----------
-function gameView() { const st = S.state; if (st.game === "mole") return moleView(); if (st.game === "sec10") return st.step === "setup" ? secSetupView() : st.step === "run" ? secRunView() : secRevealView(); if (st.game === "rpss") return st.step === "reveal" ? survRevealView() : survPickView(); return st.step === "reveal" ? choiceRevealView() : choicePickView(); }
+function gameView() { const st = S.state; if (st.game === "mole") return moleView(); if (st.game === "balloon") return balloonView(); if (st.game === "tug") return tugView(); if (st.game === "sec10") return st.step === "setup" ? secSetupView() : st.step === "run" ? secRunView() : secRevealView(); if (st.game === "rpss") return st.step === "reveal" ? survRevealView() : survPickView(); return st.step === "reveal" ? choiceRevealView() : choicePickView(); }
 
 // ---------- 가위바위보 서바이벌 (개인전) ----------
 const amAlive = () => !!S.game?.alive?.[pid]; const aliveCount = () => Object.keys(S.game?.alive || {}).length; function survPickView() { const st = S.state, n = st.round, my = me(); if (!my) return; const title = `🤖 가위바위보 서바이벌 · ROUND ${n}`;
@@ -620,6 +735,7 @@ function resultView() {
   const R = S.results;
   if (!R?.ranking) return shell(`<div class="card pxbox"><p class="msg">결과 집계 중…</p></div>`);
   if (R.kind === "solo") return soloResultView(R);
+  if (R.kind === "tug") return tugResultPhone(R);
   if (SOLO) return podiumResultView(R);
   if (R.kind !== "race") return teamResultView(R);
   const m = me();

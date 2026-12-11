@@ -6,11 +6,12 @@ import {
   historyKey, historyEntry, computeOverall, RANK_PTS, titleHtml, computeSurvival, ROBOT, HAND_KEYS,
   VARIANT, ROLE_LABEL, TEAM_WORD, rolePtsText, SOLO, GAME_ORDER, GAME_SPARE, staffPodium, computeOverallSolo,
   TITLE_FULL, HIDE_COUNTS, SEC10_FIXED, GAME_SECTIONS, FINAL, PRELIM, GAME_NAMES, isRaceKey, raceDef, qualifiers,
-  MOLE, MOLE_PTS, moleSchedule, moleResults, MOLE_SVG, GOLD_SVG, BOMB_SVG
-} from "./common.js?v=2612112039";
-import { ROOM_CODE } from "./firebase-config.js?v=2612112039";
-import { APP_VERSION, reloadIfOutdated } from "./common.js?v=2612112039";
-import { sfx, isMuted, setMuted, bgm } from "./sound.js?v=2612112039";
+  MOLE, MOLE_PTS, moleSchedule, moleResults, MOLE_SVG, GOLD_SVG, BOMB_SVG,
+  BALLOON, balloonScore, balloonResults, BALLOON_SVG, TUG, TUG_SIDES, tugPos
+} from "./common.js?v=2612112059";
+import { ROOM_CODE } from "./firebase-config.js?v=2612112059";
+import { APP_VERSION, reloadIfOutdated } from "./common.js?v=2612112059";
+import { sfx, isMuted, setMuted, bgm } from "./sound.js?v=2612112059";
 
 const $ = (q) => document.querySelector(q);
 const app = $("#app"), controls = $("#controls"), cdEl = $("#cd");
@@ -56,7 +57,9 @@ db.listen("race", (v) => {
   // 위치가 초당 수백 번 들어와도 화면은 한 프레임에 한 번만 갱신
   raceFrame = requestAnimationFrame(() => { raceFrame = 0; render(); updateRace(); checkEnd(); });
 });
-db.listen("mole/score", (v) => { S.moleScore = v || {}; });   // 두더지 점수는 따로 (휴대폰들은 구독 안 함)
+db.listen("mole/score", (v) => { S.moleScore = v || {}; });
+db.listen("balloon", (v) => { S.balloon = v || {}; });     // 풍선 크기 (진행 화면만 구독)
+db.listen("tug/taps", (v) => { S.tugTaps = v || {}; });    // 줄다리기 걸음 수 (진행 화면만 구독)   // 두더지 점수는 따로 (휴대폰들은 구독 안 함)
 db.listen("game", (v) => { S.game = v || {}; if (S.state.phase === "game") { render(); view?.update?.(); } });
 // 진행 화면이 최신 버전임을 알려서, 예전 화면을 띄워 둔 휴대폰이 스스로 새로 고침하게
 db.get("meta/ver").then((v) => { if (APP_VERSION && !(v > APP_VERSION)) db.set("meta/ver", APP_VERSION); else reloadIfOutdated(v); });
@@ -202,7 +205,9 @@ function gameOrder() {
     { key: "nunchi", icon: "👀", name: "눈치 게임", run: () => startGame("nunchi") },
     { key: "sec10", icon: "⏱️", name: "10초 맞히기", run: () => startGame("sec10") },
     { key: "rpss", icon: "🤖", name: "가위바위보 서바이벌", solo: !SOLO, run: () => startGame("rpss") },
-    { key: "mole", icon: "🔨", name: "두더지 잡기", run: () => startGame("mole") }
+    { key: "mole", icon: "🔨", name: "두더지 잡기", run: () => startGame("mole") },
+    { key: "balloon", icon: "🎈", name: "풍선 터뜨리기", run: () => startGame("balloon") },
+    { key: "tug", icon: "🪢", name: "줄다리기", run: () => startGame("tug") }
   ];
   const pick = (keys) => keys.map((k) => {
     const d = isRaceKey(k) && raceDef(k);
@@ -212,7 +217,7 @@ function gameOrder() {
     return { ...g, icon: nm?.icon || (d ? (d.mode === "shake" ? "📳" : d.final ? "🏆" : "🏃") : g.icon), name: nm?.list || d?.list || g.name, solo: nm ? false : g.solo };
   }).filter(Boolean);
   const main = GAME_SECTIONS ? GAME_SECTIONS.flatMap((sec) => pick(sec.keys).map((g) => ({ ...g, sec: sec.title })))
-    : GAME_ORDER ? pick(GAME_ORDER) : all.filter((g) => g.key !== "race-shake" && g.key !== "mole");
+    : GAME_ORDER ? pick(GAME_ORDER) : all.filter((g) => !["race-shake", "mole", "balloon", "tug"].includes(g.key));
   const spare = pick(GAME_SPARE).map((g) => ({ ...g, spare: true }));
   return [...main, ...spare];
 }
@@ -410,11 +415,12 @@ async function endRace() {
 // ---------- 라운드형 게임 공통 ----------
 async function startGame(game, mode = null) {
   const id = String(Date.now());
-  const st = game === "sec10" || game === "mole"
+  const st = ["sec10", "mole", "balloon", "tug"].includes(game)
     ? { phase: "game", game, id, round: 1, step: "setup" }
     : { phase: "game", game, mode, id, round: 1, step: "pick", endAt: db.now() + GAMES[game].sec * 1000 };
   const g = { id, game, mode };
   if (game === "rpss") g.alive = Object.fromEntries(plist().map((p) => [p.pid, true]));   // 입장한 모두가 개인으로 참가
+  if (game === "tug") g.sides = splitSides();
   await db.update("", { game: g, results: null, state: st });
 }
 const R_ = (n = S.state.round) => S.game?.rounds?.[`r${n}`] || {};
@@ -447,6 +453,8 @@ const header = (extra = "") => {
 function gameView() {
   const st = S.state;
   if (st.game === "mole") return st.step === "setup" ? moleSetupView() : moleRunView();
+  if (st.game === "balloon") return st.step === "setup" ? balloonSetupView() : st.step === "run" ? balloonRunView() : balloonRevealView();
+  if (st.game === "tug") return st.step === "setup" ? tugSetupView() : tugRunView();
   if (st.game === "sec10") return st.step === "setup" ? secSetupView() : st.step === "run" ? secRunView() : secRevealView();
   if (st.game === "rpss") return st.step === "reveal" ? survRevealView() : survPickView();
   return st.step === "reveal" ? choiceRevealView() : choicePickView();
@@ -811,12 +819,210 @@ function moleRunView() {
   return {};
 }
 
+// ---------- 풍선 터뜨리기 (진행 화면) ----------
+const gameHeader = (game, extra = "") => `<div class="race-top"><h1>${GAMES[game].icon} ${esc(GAMES[game].name)}</h1><span class="sp"></span><span class="done">${extra}</span><span class="clock" id="clk"></span></div>`;
+function balloonSetupView() {
+  const st = S.state;
+  app.innerHTML = `<div class="rps">${gameHeader("balloon", `ROUND ${st.round} / ${BALLOON.rounds}`)}
+    <div class="sec-run mole-intro">
+      <div class="mole-row bl">${BALLOON_SVG}${BALLOON_SVG}${BALLOON_SVG}</div>
+      <p class="pxtext rps-big">터지기 전에 멈춰라!</p>
+      <p class="pxbox rps-pts">${BALLOON.sec}초 동안 화면을 눌러 풍선을 부풀려요 · 원할 때 <b>멈춤</b>을 누르면 그 크기가 점수!<br>풍선이 <b>터지는 크기는 모두 같아요</b> (${BALLOON.min}~${BALLOON.max}% 사이 비밀) · 터지면 0점</p>
+      <p class="pxbox rps-cnt">${BALLOON.rounds}라운드 점수를 더해서 순위를 정해요</p>
+    </div></div>`;
+  setControls([
+    { label: "로비로 (중단)", cls: "ghost", on: () => db.update("", { state: { phase: "lobby" } }) },
+    { label: `🎈 ROUND ${st.round} 시작!`, cls: "gold", on: startBalloonRun }
+  ]);
+  sfx.start();
+  return {};
+}
+async function startBalloonRun() {
+  const st = S.state;
+  const startAt = db.now() + 4000;
+  const popAt = Math.round((BALLOON.min + Math.random() * (BALLOON.max - BALLOON.min)) * 10) / 10;
+  await db.update("", { [`balloon/r${st.round}`]: null, state: { ...st, step: "run", popAt, startAt, endAt: startAt + BALLOON.sec * 1000 } });
+}
+// 모두의 풍선을 한 화면에 (reveal이면 터지는 지점 공개)
+function balloonGrid(n, reveal, popAt) {
+  const ps = plist();
+  const sz = ps.length <= 12 ? 150 : ps.length <= 24 ? 115 : ps.length <= 40 ? 92 : 74;
+  return `<div class="bl-grid" id="blg" style="--bs:${sz}px">${ps.map((p) => `<div class="bl" data-pid="${esc(p.pid)}">
+      <div class="bl-b"><div class="bl-in">${BALLOON_SVG}</div><span class="bl-boom">💥</span></div>
+      <div class="bl-pct"></div><div class="bl-nm">${esc(p.name)}</div></div>`).join("")}</div>`;
+}
+function paintBalloons(n, reveal, popAt) {
+  const data = S.balloon?.[`r${n}`] || {};
+  document.querySelectorAll("#blg .bl").forEach((el) => {
+    const b = data[el.dataset.pid];
+    const s = b ? Math.min(100, b.s) : 0;
+    const popped = b?.st === "pop" || (reveal && b && b.s >= popAt);
+    el.className = `bl ${popped ? "pop" : b?.st === "stop" ? "stop" : b ? "live" : "none"}`;
+    el.querySelector(".bl-in").style.transform = `scale(${0.25 + (s / 100) * 0.75})`;
+    el.querySelector(".bl-pct").textContent = popped ? "펑!" : b ? `${Math.floor(s)}%${b.st === "stop" ? " ✋" : ""}` : "-";
+  });
+}
+function balloonRunView() {
+  const st = S.state, n = st.round;
+  app.innerHTML = `<div class="rps">${gameHeader("balloon", `ROUND ${n} / ${BALLOON.rounds}`)}
+    ${balloonGrid(n)}
+    <div class="mole-cd pxtext" id="mcd"></div></div>`;
+  let alive = true;
+  const timer = setInterval(() => {
+    if (!document.getElementById("blg") || !document.getElementById("mcd") || S.state.step !== "run") return clearInterval(timer);
+    const el = db.now() - st.startAt;
+    const cd = $("#mcd"); cd.textContent = el < 0 ? Math.ceil(-el / 1000) : el < 700 ? "시작!" : ""; cd.style.display = cd.textContent ? "" : "none";
+    $("#clk").textContent = el < 0 ? "" : `${Math.max(0, Math.ceil((BALLOON.sec * 1000 - el) / 1000))}초`;
+    paintBalloons(n, false, st.popAt);
+  }, 120);
+  setControls([
+    { label: "로비로 (중단)", cls: "ghost", on: () => db.update("", { state: { phase: "lobby" } }) },
+    { label: "지금 마감하고 공개", cls: "red", on: revealBalloon }
+  ]);
+  return {};
+}
+let balloonRevealing = false;
+async function revealBalloon() {
+  const st = S.state;
+  if (balloonRevealing || st.game !== "balloon" || st.step !== "run") return;
+  balloonRevealing = true;
+  const data = S.balloon?.[`r${st.round}`] || {};
+  const scores = {}, total = { ...(S.game?.total || {}) };
+  Object.entries(data).forEach(([pid, b]) => { scores[pid] = balloonScore(b, st.popAt); });
+  Object.keys(scores).forEach((pid) => (total[pid] = (total[pid] || 0) + scores[pid]));
+  await db.update("", { [`game/rounds/r${st.round}`]: { popAt: st.popAt, scores }, "game/total": total, state: { ...st, step: "reveal" } });
+  balloonRevealing = false;
+}
+function balloonRevealView() {
+  const st = S.state, n = st.round, rd = R_(n);
+  const popAt = rd.popAt ?? st.popAt;
+  const sc = Object.entries(rd.scores || {}).map(([pid, v]) => ({ pid, v, name: S.players[pid]?.name || "?" })).sort((a, b) => b.v - a.v);
+  sc.forEach((r, i) => (r.rk = i > 0 && r.v === sc[i - 1].v ? sc[i - 1].rk : i + 1));
+  const popped = Object.values(S.balloon?.[`r${n}`] || {}).filter((b) => b.st === "pop" || b.s >= popAt).length;
+  const tot = balloonResults(S.players, S.game?.total).ranking;
+  app.innerHTML = `<div class="rps">${gameHeader("balloon", `ROUND ${n} / ${BALLOON.rounds} 공개`)}
+    <div class="bl-reveal">
+      <div class="pxbox bl-pop"><div class="muted">이번 풍선이 터지는 지점</div><div class="pxtext bl-popv">${popAt}%</div><div class="muted">터진 사람 ${popped}명</div></div>
+      <div class="tbl pxbox bl-tbl"><h3>이번 라운드 TOP 5</h3>${sc.slice(0, 5).map((r) => `<div class="r" style="grid-template-columns:2.6em 1fr 4em"><span>${r.rk}</span><span>${esc(r.name)}</span><b>${r.v}점</b></div>`).join("") || `<p class="muted">점수가 없어요</p>`}</div>
+      <div class="tbl pxbox bl-tbl"><h3>합계 TOP 5</h3>${tot.slice(0, 5).map((r) => `<div class="r" style="grid-template-columns:2.6em 1fr 4em"><span>${r.rank}</span><span>${esc(r.name)}</span><b>${r.pts}점</b></div>`).join("")}</div>
+    </div>
+    ${balloonGrid(n)}</div>`;
+  paintBalloons(n, true, popAt);
+  if (!balloonRevealView.played || balloonRevealView.played !== `${st.id}:${n}`) { balloonRevealView.played = `${st.id}:${n}`; sfx.reveal(); }
+  const last = n >= BALLOON.rounds;
+  setControls([
+    { label: "로비로 (중단)", cls: "ghost", on: () => db.update("", { state: { phase: "lobby" } }) },
+    last ? { label: "🏆 최종 결과 보기", cls: "gold", on: finishBalloon }
+      : { label: `다음 라운드 (ROUND ${n + 1})`, cls: "gold", on: () => db.update("", { state: { ...st, round: n + 1, step: "setup" } }) }
+  ]);
+  // 점수(game/rounds)가 상태보다 늦게 도착하면 다시 그리기
+  const sig = JSON.stringify(rd.scores || {});
+  return { update: () => { if (JSON.stringify(R_(n).scores || {}) !== sig) balloonRevealView(); } };
+}
+async function finishBalloon() {
+  const results = balloonResults(S.players, S.game?.total);
+  await db.update("", { results, "history/balloon": historyEntry(results), "played/balloon": true, state: { phase: "result", id: S.state.id } });
+}
+
+// ---------- 줄다리기 (진행 화면) ----------
+function splitSides() {
+  const ids = plist().map((p) => p.pid).sort(() => Math.random() - 0.5);
+  return Object.fromEntries(ids.map((pid, i) => [pid, i % 2 ? "red" : "blue"]));
+}
+const sideList = (sd) => plist().filter((p) => S.game?.sides?.[p.pid] === sd);
+function tugTeamsHtml(mode = "idle") {
+  return `<div class="tug-teams">${["blue", "red"].map((sd) => {
+    const ps = sideList(sd), sz = ps.length <= 8 ? 72 : ps.length <= 16 ? 56 : 44;
+    return `<div class="tug-team pxbox" style="--c:${TUG_SIDES[sd].color}"><div class="tug-name">${TUG_SIDES[sd].name} <span>${ps.length}명</span></div>
+      <div class="surv-crowd" style="--pw:${sz}px;--tf:${Math.max(12, Math.round(sz * .26))}px">${ps.map((p) => personHtml(p.pid, p.name, p.team, mode)).join("")}</div></div>`;
+  }).join("")}</div>`;
+}
+function tugSetupView() {
+  app.innerHTML = `<div class="rps">${gameHeader("tug")}
+    <p class="pxbox rps-pts" style="margin:1.5vh auto">왼발·오른발 버튼을 <b>번갈아</b> 빠르게! 팀원 한 사람당 평균 걸음 수로 겨뤄요 (인원이 달라도 공평)<br>${TUG.sec}초 안에 밧줄을 끝까지 당기면 바로 승리 · 시간이 끝나면 더 당긴 팀이 승리</p>
+    ${tugTeamsHtml()}</div>`;
+  setControls([
+    { label: "로비로 (중단)", cls: "ghost", on: () => db.update("", { state: { phase: "lobby" } }) },
+    { label: "🔀 팀 다시 섞기", on: () => db.update("", { "game/sides": splitSides() }) },
+    { label: "🪢 시작!", cls: "gold", on: startTugRun }
+  ]);
+  sfx.start();
+  return { update: () => { const t = app.querySelector(".tug-teams"); if (t) t.outerHTML = tugTeamsHtml(); } };
+}
+async function startTugRun() {
+  const st = S.state;
+  const startAt = db.now() + 4000;
+  S.tugTaps = {};
+  await db.update("", { tug: null, state: { ...st, step: "run", startAt, endAt: startAt + TUG.sec * 1000 } });
+}
+let tugFinishing = false;
+async function finishTug() {
+  if (tugFinishing) return;
+  tugFinishing = true;
+  const { pos, avg } = tugPos(S.game?.sides, S.tugTaps);
+  const winner = pos > 0.0001 ? "red" : pos < -0.0001 ? "blue" : "draw";
+  const ranking = plist().filter((p) => S.game?.sides?.[p.pid]).map((p) => ({ pid: p.pid, name: p.name, team: p.team, side: S.game.sides[p.pid], pts: S.tugTaps?.[p.pid] || 0,
+    rank: winner === "draw" || S.game.sides[p.pid] === winner ? 1 : 2 }));
+  const results = { kind: "tug", game: "tug", title: GAMES.tug.name, winner, avg, ranking };
+  await db.update("", { results, "played/tug": true, "tug/pos": pos, state: { phase: "result", id: S.state.id } });
+  tugFinishing = false;
+}
+function tugRunView() {
+  const st = S.state;
+  app.innerHTML = `<div class="rps">${gameHeader("tug")}
+    <div class="tug-field">
+      <div class="tug-side l" style="--c:${TUG_SIDES.blue.color}">${TUG_SIDES.blue.name}<b id="ab">0</b></div>
+      <div class="tug-track pxbox"><div class="tug-mid"></div><div class="tug-end l"></div><div class="tug-end r"></div>
+        <div class="tug-rope" id="rope"><span class="tug-knot"></span></div></div>
+      <div class="tug-side r" style="--c:${TUG_SIDES.red.color}">${TUG_SIDES.red.name}<b id="ar">0</b></div>
+    </div>
+    ${tugTeamsHtml("run")}
+    <div class="mole-cd pxtext" id="mcd"></div></div>`;
+  let lastSend = 0, lastPos = null;
+  const timer = setInterval(() => {
+    if (!document.getElementById("rope")) return clearInterval(timer);
+    const el = db.now() - st.startAt;
+    const cd = $("#mcd"); cd.textContent = el < 0 ? Math.ceil(-el / 1000) : el < 700 ? "당겨!" : ""; cd.style.display = cd.textContent ? "" : "none";
+    $("#clk").textContent = el < 0 ? "" : `${Math.max(0, Math.ceil((TUG.sec * 1000 - el) / 1000))}초`;
+    const { pos, avg } = tugPos(S.game?.sides, S.tugTaps);
+    $("#rope").style.transform = `translateX(${pos * 42}%)`;
+    $("#ab").textContent = avg.blue.toFixed(1); $("#ar").textContent = avg.red.toFixed(1);
+    const now = db.now();
+    if (now - lastSend > 250 && pos !== lastPos) { lastSend = now; lastPos = pos; db.set("tug/pos", Math.round(pos * 100) / 100); }
+    if (el > 0 && (Math.abs(pos) >= 1 || el > TUG.sec * 1000 + 300)) { clearInterval(timer); finishTug(); }
+  }, 100);
+  setControls([
+    { label: "로비로 (중단)", cls: "ghost", on: () => db.update("", { state: { phase: "lobby" } }) },
+    { label: "지금 끝내기", cls: "red", on: finishTug }
+  ]);
+  return {};
+}
+function tugResultView(R) {
+  const w = R.winner;
+  const head = w === "draw" ? "무승부!" : `🏆 ${TUG_SIDES[w].name} 승리!`;
+  app.innerHTML = `<div class="result team-result">
+    <span class="kicker">🪢 줄다리기 결과</span>
+    <div class="headline pxtext" style="${w !== "draw" ? `color:${TUG_SIDES[w].color}` : ""}">${head}</div>
+    <p class="pxbox rps-pts">한 사람당 평균 걸음 · ${TUG_SIDES.blue.name} ${R.avg?.blue?.toFixed(1) ?? 0} : ${R.avg?.red?.toFixed(1) ?? 0} ${TUG_SIDES.red.name}</p>
+    <div class="tug-teams">${["blue", "red"].map((sd) => {
+      const ps = R.ranking.filter((r) => r.side === sd), win = w === sd || w === "draw", sz = ps.length <= 8 ? 80 : ps.length <= 16 ? 60 : 46;
+      return `<div class="tug-team pxbox ${win ? "win" : ""}" style="--c:${TUG_SIDES[sd].color}"><div class="tug-name">${TUG_SIDES[sd].name}${win && w !== "draw" ? " 🎉" : ""}</div>
+        <div class="surv-crowd" style="--pw:${sz}px;--tf:${Math.max(12, Math.round(sz * .26))}px">${ps.map((p) => personHtml(p.pid, p.name, p.team, win ? "cheer" : "idle")).join("")}</div></div>`;
+    }).join("")}</div></div>`;
+  celebrate();
+  setControls([
+    { label: "로비로", cls: "ghost", on: () => db.update("", { state: { phase: "lobby" } }) },
+    { label: "🔁 다시 하기", on: () => startGame("tug") }
+  ]);
+}
+
 // 라운드형 게임 타이머 (시간이 끝나면 자동 공개)
 setInterval(() => {
   if (S.state.phase !== "game") return;
   view?.tick?.();
   const st = S.state;
   if (st.game === "mole" && st.step === "run" && db.now() > st.endAt + 1800) finishMole();
+  else if (st.game === "balloon" && st.step === "run" && db.now() > st.endAt + 1500) revealBalloon();
   else if (st.game === "rpss" && st.step === "pick" && db.now() > st.endAt + 600) revealSurvival();
   else if (st.game !== "sec10" && st.game !== "rpss" && st.step === "pick" && db.now() > st.endAt + 600) revealRound();
 }, 200);
@@ -942,6 +1148,7 @@ function resultView() {
   const R = S.results;
   if (!R?.ranking) { app.innerHTML = ""; viewKey = ""; return; }   // 결과 데이터가 다 도착할 때까지 기다림
   if (R.kind === "solo") return soloResultView(R);
+  if (R.kind === "tug") return tugResultView(R);
   if (SOLO) return podiumResultView(R);              // 송년회: 모든 게임 개인 시상
   if (R.kind !== "race") return teamResultView(R);   // 100M 달리기 외 게임은 단체전 결과만
   const w = R.winners || [], top = R.teams?.[0];

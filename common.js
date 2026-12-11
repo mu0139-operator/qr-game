@@ -1,10 +1,10 @@
 // 성실납세지원국 모바일 체육대회 — 공통 모듈
 // 데이터는 Firebase Realtime Database의 rooms/<방코드> 아래에 저장됩니다.
 // 주소 끝에 ?mock 을 붙이면 Firebase 없이 이 브라우저 안에서만 동작하는 테스트 모드가 됩니다.
-import { firebaseConfig, ROOM_CODE } from "./firebase-config.js?v=2612112039";
+import { firebaseConfig, ROOM_CODE } from "./firebase-config.js?v=2612112059";
 // 배포할 때마다 tools/bump.py가 올려 주는 버전. 진행 화면이 새 버전이면 휴대폰이 알아서 새로 고침해요
 if (typeof window !== "undefined") window.__commonUrl = import.meta.url;   // 테스트에서 같은 모듈을 쓰려고
-export const APP_VERSION = 2612112039;
+export const APP_VERSION = 2612112059;
 // 옛 버전 화면이면 새 주소(?_=버전)로 다시 불러오기 (캐시 우회, 무한 반복 방지)
 export function reloadIfOutdated(latest) {
   if (!latest || !(latest > APP_VERSION) || typeof location === "undefined") return;
@@ -68,7 +68,7 @@ const VARIANTS = {
   songmu: {
     sub: "", main: "모바일 이벤트 게임", room: "SONGMU26", solo: true, bg: "assets/bg-party.jpg",
     hideCounts: true, sec10Fixed: 10,
-    order: ["race", "rps-guk", "mole", "rpss"],
+    order: ["race", "rps-guk", "mole", "balloon", "tug", "rpss"],
     teams: { songmu: { name: "송무과", short: "송무", color: "#3D7DD8" } },
     roles: { guk: { name: "국장님", short: "국", color: "#D08A1E", pts: 3 } }
   },
@@ -167,8 +167,32 @@ export const GAMES = {
   nunchi:  { name: "눈치 게임",      icon: "👀", rounds: NUNCHI_QS.length, sec: 15 },
   sec10:   { name: "10초 맞히기",    icon: "⏱️", rounds: SEC10.rounds },
   rpss:    { name: "가위바위보 서바이벌", icon: "🤖", rounds: 0, sec: 8, solo: true },   // 개인전 (역할 없음, 끝날 때까지)
-  mole:    { name: "두더지 잡기", icon: "🔨", rounds: 1 }   // 다 같이 30초, 각자 휴대폰에서 같은 두더지를 동시에
+  mole:    { name: "두더지 잡기", icon: "🔨", rounds: 1 },   // 다 같이 30초, 각자 휴대폰에서 같은 두더지를 동시에
+  balloon: { name: "풍선 터뜨리기", icon: "🎈", rounds: 3 },  // 연타로 부풀리고 터지기 전에 멈춤 (터지는 지점은 모두 같음)
+  tug:     { name: "줄다리기", icon: "🪢", rounds: 1 }        // 청팀·홍팀 랜덤, 왼발·오른발 번갈아
 };
+
+// ---------- 풍선 터뜨리기 ----------
+// 15초 동안 한 번 누를 때마다 1.5%씩 커져요. 터지는 지점(70~100%)은 라운드마다 하나, 모두에게 같아요
+export const BALLOON = { sec: 15, rounds: 3, step: 1.5, min: 70, max: 100 };
+export const balloonScore = (b, popAt) => (!b || b.st === "pop" || b.s >= popAt ? 0 : Math.floor(b.s));
+export function balloonResults(players, total) {
+  const ranking = Object.entries(players || {}).filter(([pid]) => total?.[pid] != null)
+    .map(([pid, p]) => ({ pid, name: p.name, team: p.team, pts: total[pid] })).sort((a, b) => b.pts - a.pts);
+  ranking.forEach((r, i) => (r.rank = i > 0 && r.pts === ranking[i - 1].pts ? ranking[i - 1].rank : i + 1));
+  return { kind: "team", game: "balloon", mode: null, title: GAMES.balloon.name, ranking, teams: [] };
+}
+
+// ---------- 줄다리기 ----------
+// 팀마다 '한 사람당 평균 걸음 수'로 겨뤄서 인원이 달라도 공평해요. 평균이 win만큼 앞서면 바로 승리
+export const TUG = { sec: 25, win: 18 };
+export const TUG_SIDES = { blue: { name: "청팀", color: "#3D7DD8" }, red: { name: "홍팀", color: "#E2574C" } };
+export function tugPos(sides, taps) {
+  const sum = { blue: 0, red: 0 }, n = { blue: 0, red: 0 };
+  Object.entries(sides || {}).forEach(([pid, sd]) => { if (sum[sd] == null) return; n[sd]++; sum[sd] += taps?.[pid] || 0; });
+  const avg = { blue: n.blue ? sum.blue / n.blue : 0, red: n.red ? sum.red / n.red : 0 };
+  return { avg, n, pos: Math.max(-1, Math.min(1, (avg.red - avg.blue) / TUG.win)) };   // -1 청팀 끝, +1 홍팀 끝
+}
 
 // ---------- 두더지 잡기 ----------
 // 모든 휴대폰이 같은 seed로 똑같은 순서·타이밍의 두더지를 보게 해서 공정하게 겨뤄요
@@ -628,6 +652,21 @@ export const BOMB_SVG = pixelSvg([
   "..KKKKK....",
   "...KKK....."
 ], { K: "#2B2F3A", W: "#8B93A6", Y: "#FFC83D", R: "#E2574C" }, { cls: "mole-svg" });
+export const BALLOON_SVG = pixelSvg([
+  "..RRRRR..",
+  ".RRRRRRR.",
+  "RRWWRRRRR",
+  "RRWRRRRRR",
+  "RRRRRRRRR",
+  "RRRRRRRRR",
+  ".RRRRRRR.",
+  "..RRRRR..",
+  "...RRR...",
+  "....K....",
+  "....S....",
+  "...S.....",
+  "....S...."
+], { R: "#E2574C", W: "#FFB3A8", K: "#A8332A", S: "#5B6170" }, { cls: "balloon-svg" });
 export const ROBOT = pixelSvg([
   "....A....",
   "....A....",
