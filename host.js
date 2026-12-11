@@ -4,7 +4,8 @@ import {
   GAMES, CHOICE_GAMES, NUNCHI_QS, NUNCHI_PTS, SEC10, gameTitle, answerersOf, optionsOf, scoreChoice, sec10RoundPts,
   HANDS, beats, infoOf, personHtml, cupHtml, fmt, esc, computeResults, computeGameResults,
   historyKey, historyEntry, computeOverall, RANK_PTS, titleHtml, computeSurvival, ROBOT, HAND_KEYS,
-  VARIANT, ROLE_LABEL, TEAM_WORD, rolePtsText, SOLO, GAME_ORDER, GAME_SPARE, staffPodium, computeOverallSolo
+  VARIANT, ROLE_LABEL, TEAM_WORD, rolePtsText, SOLO, GAME_ORDER, GAME_SPARE, staffPodium, computeOverallSolo,
+  TITLE_FULL, HIDE_COUNTS, SEC10_FIXED
 } from "./common.js";
 import { ROOM_CODE } from "./firebase-config.js";
 import { sfx, isMuted, setMuted, bgm } from "./sound.js";
@@ -129,7 +130,8 @@ function lobbyView(fresh) {
     if (window.QRCode) new QRCode($("#qr"), { text: joinUrl(), width: 480, height: 480, colorDark: "#1D2433", colorLight: "#ffffff" });
     else $("#qr").innerHTML = `<p style="word-break:break-all;font-size:14px">${esc(joinUrl())}</p>`;
   }
-  $("#counts").innerHTML = ROLE_KEYS.map((k) => `<span class="count" style="--c:${ROLES[k].color}">👑 ${ROLES[k].name} ${ps.some((p) => p.team === k) ? "입장" : "대기"}</span>`).join("")
+  if (HIDE_COUNTS) $("#counts").style.display = "none";
+  else $("#counts").innerHTML = ROLE_KEYS.map((k) => `<span class="count" style="--c:${ROLES[k].color}">👑 ${ROLES[k].name} ${ps.some((p) => p.team === k) ? "입장" : "대기"}</span>`).join("")
     + TEAM_KEYS.map((k) =>
     `<span class="count" style="--c:${TEAMS[k].color}">${TEAMS[k].name} ${ps.filter((p) => p.team === k).length}명</span>`).join("");
   const wrap = $("#crowdWrap");
@@ -505,6 +507,21 @@ function choiceRevealView() {
 // ---------- 10초 맞히기 ----------
 function secSetupView() {
   const st = S.state;
+  if (SEC10_FIXED) {   // 모두 같은 목표: 감으로 10초
+    app.innerHTML = `<div class="rps">${header()}
+      <div class="sec-run">
+        <div class="hourglass pxtext">⏱️</div>
+        <p class="pxtext rps-big">감으로 ${SEC10_FIXED}초!</p>
+        <p class="pxbox rps-pts">시작 신호가 나면 시계 없이 속으로 세다가<br><b>딱 ${SEC10_FIXED}초</b>라고 생각될 때 STOP!</p>
+        <p class="pxbox rps-cnt">${SEC10_FIXED}초에 가장 가까운 순서로 1위 ${RANK_PTS[1]}점 · 2위 ${RANK_PTS[2]}점 · 3위 ${RANK_PTS[3]}점</p>
+      </div></div>`;
+    setControls([
+      { label: "로비로 (중단)", cls: "ghost", on: () => db.update("", { state: { phase: "lobby" } }) },
+      { label: "⏱️ 시작!", cls: "gold", on: startSecRun }
+    ]);
+    sfx.start();
+    return {};
+  }
   app.innerHTML = `<div class="rps">${header()}
     <div class="rps-body">
       <div class="rps-boss ${ROLE_KEYS.length > 1 ? "two" : ""}">${ROLE_KEYS.map((r) => { const h = roleHolder(r);
@@ -527,7 +544,7 @@ function secSetupView() {
 
 async function startSecRun() {
   const st = S.state, up = {};
-  ROLE_KEYS.forEach((r) => {
+  if (!SEC10_FIXED) ROLE_KEYS.forEach((r) => {
     if (R_().target?.[r] == null) {
       up[`game/rounds/r${st.round}/target/${r}`] = SEC10.min + Math.round(Math.random() * (SEC10.max - SEC10.min) * 2) / 2;
       up[`game/rounds/r${st.round}/auto/${r}`] = true;
@@ -575,8 +592,9 @@ async function revealSec() {
 function secRevealView() {
   const st = S.state, rd = R_(), staff = staffList();
   const { best } = sec10RoundPts(rd, staff.map((p) => p.pid));
-  const maxS = SEC10.limit;
+  const maxS = SEC10_FIXED ? SEC10_FIXED * 2 : SEC10.limit;
   const pct = (sec) => Math.max(0, Math.min(100, (sec / maxS) * 100));
+  if (SEC10_FIXED) return secFixedReveal(rd, staff, best.fixed, pct, maxS);
   const name = (pid) => S.players[pid]?.name || "?";
   const marks = staff.filter((p) => rd.press?.[p.pid] != null).map((p) => {
     const sec = rd.press[p.pid] / 1000;
@@ -600,6 +618,37 @@ function secRevealView() {
       <div class="timeline pxbox"><div class="tl-bar">${[0, 5, 10, 15, 20, 25, 30].map((s) => `<span class="tick" style="left:${pct(s)}%">${s}초</span>`).join("")}
         ${ROLE_KEYS.map(line).join("")}${marks}</div></div>
       <div class="rps-cols" style="grid-template-columns:repeat(${ROLE_KEYS.length},1fr)">${ROLE_KEYS.map(winBox).join("")}</div>
+    </div></div>`;
+  sfx.drumroll(1.1);
+  setTimeout(() => { $("#rv")?.classList.remove("pending"); sfx.reveal(); }, 1150);
+  setControls(roundControls(true));
+  return {};
+}
+
+// 감으로 10초: 목표선 하나 + 가까운 순서 1·2·3위
+function secFixedReveal(rd, staff, b, pct, maxS) {
+  const rows = b?.rows || [];
+  const top = rows.filter((r) => r.rank <= 3);
+  const marks = rows.map((r) => {
+    const p = S.players[r.pid];
+    return `<i class="dot ${r.rank <= 3 ? "win" : ""}" title="${esc(p?.name || "")}" style="left:${pct(r.t / 1000)}%;background:${TEAMS[p?.team]?.color || "#999"}"></i>`;
+  }).join("");
+  const ticks = [0, 5, 10, 15, 20].filter((s) => s <= maxS);
+  const col = (k) => {
+    const g = top.filter((r) => r.rank === k);
+    if (!g.length) return "";
+    return `<div class="rps-col win">
+      <div class="hc">${["", "🥇", "🥈", "🥉"][k]} ${k}위 <span class="muted">+${RANK_PTS[k]}점</span></div>
+      <div class="winners ${g.length <= 2 ? "xl" : "l"}">${g.map((r) => { const p = S.players[r.pid]; return personHtml(r.pid, p?.name || "?", p?.team || "", "cheer"); }).join("")}</div>
+      <div class="sb">${g.map((r) => `${esc(S.players[r.pid]?.name || "?")} ${(r.t / 1000).toFixed(2)}초`).join(", ")} (${g[0].diff.toFixed(2)}초 차이)</div></div>`;
+  };
+  const cols = [1, 2, 3].map(col).filter(Boolean);
+  app.innerHTML = `<div class="rps">${header(" 결과")}
+    <div class="rps-reveal pending" id="rv">
+      <div class="timeline pxbox"><div class="tl-bar">${ticks.map((s) => `<span class="tick" style="left:${pct(s)}%">${s}초</span>`).join("")}
+        <div class="tline guk" style="left:${pct(SEC10_FIXED)}%"><span style="top:-6px;left:50%;transform:translate(-50%,-100%)">목표 ${SEC10_FIXED}초</span></div>${marks}</div></div>
+      ${cols.length ? `<div class="rps-cols" style="grid-template-columns:repeat(${cols.length},1fr);align-items:start">${cols.join("")}</div>`
+        : `<p class="pxbox rps-cnt">누른 사람이 없어요</p>`}
     </div></div>`;
   sfx.drumroll(1.1);
   setTimeout(() => { $("#rv")?.classList.remove("pending"); sfx.reveal(); }, 1150);
@@ -816,7 +865,7 @@ function overallSoloView() {
   const firsts = (groups[1] || []).map((r) => r.name);
   const head = firsts.length > 3 ? `${firsts.slice(0, 3).join(", ")} 외 ${firsts.length - 3}명` : firsts.join(", ");
   app.innerHTML = `<div class="result team-result overall">
-    <span class="kicker">🎁 ${esc(TITLE_SUB)} ${esc(TITLE_MAIN)} 종합 결과 · 개인</span>
+    <span class="kicker">🎁 ${esc(TITLE_FULL)} 종합 결과 · 개인</span>
     <div class="headline pxtext">종합 1위 ${esc(head || "-")}</div>
     <div class="ov-body">
       ${personPodium(groups, (r) => `${r.total}점 · 1위 ${r.wins}회`)}
@@ -870,7 +919,7 @@ function overallView() {
       <div class="pod-blk" style="--c:${TEAMS[t.key].color}"><span>${t.rank}위</span></div></div>`;
   };
   app.innerHTML = `<div class="result team-result overall">
-    <span class="kicker">🏆 ${esc(TITLE_SUB)} ${esc(TITLE_MAIN)} 종합 결과</span>
+    <span class="kicker">🏆 ${esc(TITLE_FULL)} 종합 결과</span>
     <div class="headline pxtext">종합 우승 ${esc(champs)}</div>
     <div class="ov-body">
       <div class="podium">${slot(ov.teams[1])}${slot(ov.teams[0])}${slot(ov.teams[2])}</div>

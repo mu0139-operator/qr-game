@@ -35,6 +35,14 @@ const VARIANTS = {
       guk:  { name: "국장님", short: "국", color: "#D08A1E", pts: 3 }
     }
   },
+  // 송무과 버전: 한 과만 참가 · 국장님만 · 예비 게임 없이 전부 · 10초 맞히기는 모두 감으로 10초
+  songmu: {
+    sub: "", main: "모바일 이벤트 게임", room: "SONGMU26", solo: true, bg: "assets/bg-party.jpg",
+    hideCounts: true, sec10Fixed: 10,
+    order: ["race", "rps-guk", "nunchi", "sec10", "oddeven", "cup", "rpss"],
+    teams: { songmu: { name: "송무과", short: "송무", color: "#3D7DD8" } },
+    roles: { guk: { name: "국장님", short: "국", color: "#D08A1E", pts: 3 } }
+  },
   beopin: {
     sub: "법인세과", room: "BEOPIN26",
     teams: {
@@ -51,12 +59,15 @@ const VARIANTS = {
 export const VARIANT = VARIANTS[params.get("v")] ? params.get("v") : "default";
 const CFG = VARIANTS[VARIANT];
 
-export const TITLE_SUB = CFG.sub;
+export const TITLE_SUB = CFG.sub || "";
+export const TITLE_FULL = [CFG.sub, CFG.main || "모바일 체육대회"].filter(Boolean).join(" ");
+export const HIDE_COUNTS = !!CFG.hideCounts;   // 한 과만 참가하면 과별 인원·역할 대기 표시를 숨김
+export const SEC10_FIXED = CFG.sec10Fixed || null;   // 숫자면 10초 맞히기 목표가 모두에게 같은 시간 (역할이 정하지 않음)
 export const TITLE_MAIN = CFG.main || "모바일 체육대회";
 export const SOLO = !!CFG.solo;          // true면 모든 게임을 개인전으로 집계·시상
 export const GAME_ORDER = CFG.order || null;   // 게임 순서 (없으면 기본 순서)
 export const GAME_SPARE = CFG.spare || [];     // 예비 게임
-if (CFG.main && typeof document !== "undefined") document.title = document.title.replace(/.*?모바일 체육대회/, `${CFG.sub} ${CFG.main}`);
+if (CFG.main && typeof document !== "undefined") document.title = document.title.replace(/.*?모바일 체육대회/, TITLE_FULL);
 if (CFG.bg && typeof document !== "undefined") document.documentElement.style.setProperty("--bg-img", `url("${CFG.bg}")`);
 export const RACE_M = 100;               // 100번 누르면 100m = 결승
 
@@ -135,6 +146,16 @@ export function scoreChoice(game, mode, n, ans, pick) {
 // (동점자 전원 인정 · 청장님/국장님 목표 동시 근접 시 점수 합산)
 export function sec10RoundPts(round, staffIds) {
   const pts = {}, best = {};
+  if (SEC10_FIXED) {   // 고정 목표: 목표에 가까운 순서로 1위 3점 · 2위 2점 · 3위 1점 (동점 같은 순위)
+    const rows = (staffIds || []).map((pid) => ({ pid, t: round?.press?.[pid] }))
+      .filter((r) => typeof r.t === "number" && Number.isFinite(r.t) && r.t >= 0)
+      .map((r) => ({ ...r, diff: Math.abs(r.t / 1000 - SEC10_FIXED) }))
+      .sort((a, b) => a.diff - b.diff);
+    rows.forEach((r, i) => (r.rank = i > 0 && Math.abs(r.diff - rows[i - 1].diff) <= 1e-9 ? rows[i - 1].rank : i + 1));
+    rows.forEach((r) => { if (RANK_PTS[r.rank]) pts[r.pid] = RANK_PTS[r.rank]; });
+    best.fixed = { who: rows.filter((r) => r.rank === 1).map((r) => r.pid), diff: rows[0]?.diff ?? null, rows };
+    return { pts, best };
+  }
   ROLE_KEYS.forEach((role) => {
     const rawTarget = round?.target?.[role];
     const target = typeof rawTarget === "number" && Number.isFinite(rawTarget) ? rawTarget : null;
@@ -472,7 +493,7 @@ export function titleHtml() {
   const sparks = [[4, 18], [96, 12], [10, 78], [90, 72], [50, -6], [30, 96]]
     .map(([x, y], k) => `<i class="spk" style="left:${x}%;top:${y}%;--d:${k * 0.37}s">${SPARK}</i>`).join("");
   return `<div class="fancy-title">
-    <div class="ribbon"><span>${esc(TITLE_SUB)}</span></div>
+    ${TITLE_SUB ? `<div class="ribbon"><span>${esc(TITLE_SUB)}</span></div>` : ""}
     <h1 class="main title-wave">${SOLO ? GIFT : TROPHY}<span class="word">${chars}</span>${SOLO ? GIFT : TROPHY}</h1>
     ${sparks}</div>`;
 }

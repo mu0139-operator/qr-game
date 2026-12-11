@@ -3,7 +3,8 @@ import {
   db, TEAMS, TEAM_KEYS, ROLES, ROLE_KEYS, RACE_M, TITLE_SUB, TITLE_MAIN,
   GAMES, NUNCHI_QS, NUNCHI_PTS, SEC10, gameTitle, answerersOf, optionsOf, scoreChoice, sec10RoundPts,
   beats, infoOf, personHtml, cupHtml, fmt, esc, store, computeOverall, titleHtml, HANDS, HAND_KEYS,
-  ROLE_LABEL, TEAM_WORD, rolePtsText, SOLO, staffPodium, computeOverallSolo
+  ROLE_LABEL, TEAM_WORD, rolePtsText, SOLO, staffPodium, computeOverallSolo,
+  TITLE_FULL, SEC10_FIXED, RANK_PTS
 } from "./common.js";
 import { sfx } from "./sound.js";
 
@@ -34,7 +35,7 @@ const me = () => S.players?.[pid] || null;
 const roleName = (r) => ROLES[r]?.name || "";
 const shell = (inner, top = true) => {
   const m = me();
-  app.innerHTML = `${top && m ? `<div class="top"><span>${ROLES[m.team] ? "👑 " : ""}${esc(m.name)} · ${esc(infoOf(m.team)?.name || "")}</span><span>${esc(TITLE_SUB)} ${esc(SOLO ? "송년회" : "체육대회")}</span></div>` : ""}<div class="stage">${inner}</div>`;
+  app.innerHTML = `${top && m ? `<div class="top"><span>${ROLES[m.team] ? "👑 " : ""}${esc(m.name)} · ${esc(infoOf(m.team)?.name || "")}</span><span>${esc(TITLE_SUB ? `${TITLE_SUB} ${SOLO ? "송년회" : "체육대회"}` : TITLE_FULL)}</span></div>` : ""}<div class="stage">${inner}</div>`;
 };
 const $ = (id) => document.getElementById(id);
 const R_ = (n = S.state.round) => S.game?.rounds?.[`r${n}`] || {};
@@ -319,6 +320,12 @@ function secSetupView() {
   const st = S.state, n = st.round, my = me();
   if (!my) return;
   const myRole = ROLES[my.team] ? my.team : null;
+  if (SEC10_FIXED) {
+    return shell(`<p class="msg pxtext">⏱️ 10초 맞히기 · ROUND ${n}/${SEC10.rounds}</p>
+      <div class="card pxbox"><p class="msg">감으로 딱 ${SEC10_FIXED}초!</p>
+        <p class="muted">${myRole ? "직원들이 감으로 10초를 세요. 함께 지켜봐 주세요!" : `시작 신호가 나면 시계 없이 속으로 세다가<br>${SEC10_FIXED}초라고 생각될 때 STOP을 누르세요!`}</p></div>
+      <div class="hero">${personHtml(pid, my.name, my.team, "idle")}</div>`);
+  }
   if (!myRole) {
     return shell(`<p class="msg pxtext">⏱️ 10초 맞히기 · ROUND ${n}/${SEC10.rounds}</p>
       <div class="card pxbox"><p class="msg">${ROLE_LABEL}이 비밀 목표 시간을 정하고 있어요</p>
@@ -355,7 +362,7 @@ function secRunView() {
     <div id="cdw" style="display:flex;flex-direction:column;align-items:center;gap:10px"><p class="big pxtext" id="cdn" style="font-size:120px">3</p>
       <div class="card pxbox"><p class="msg">시작 신호부터 속으로 세세요!</p><p class="muted">시계는 보이지 않아요</p></div></div>
     <div id="runw" style="display:none;width:100%;flex:1;flex-direction:column;gap:12px">
-      ${isStaff ? `<button class="pad stop" id="stop"><b>STOP</b><span>목표 시간이다 싶을 때 한 번만!</span></button>`
+      ${isStaff ? `<button class="pad stop" id="stop"><b>STOP</b><span>${SEC10_FIXED ? `${SEC10_FIXED}초다 싶을 때 한 번만!` : "목표 시간이다 싶을 때 한 번만!"}</span></button>`
         : `<div class="card pxbox"><p class="msg">직원들이 속으로 세는 중이에요</p></div>`}
       <div class="card pxbox" id="pressed" style="display:none"><p class="msg">눌렀어요! ✋</p><p class="muted">결과를 기다려 주세요</p></div></div>`);
   if (isStaff) $("stop")?.addEventListener("pointerdown", (e) => {
@@ -396,10 +403,11 @@ function secRevealView() {
   const mineMs = rd.press?.[pid];
   const got = pts[pid] || 0;
   shell(`<p class="msg pxtext">⏱️ ROUND ${n} 결과</p>
-    <div class="card pxbox"><p class="msg">${ROLE_KEYS.map((k) => `${ROLES[k].name} 목표 ${rd.target?.[k] ?? "-"}초`).join(" · ")}</p>
+    <div class="card pxbox"><p class="msg">${SEC10_FIXED ? `목표 ${SEC10_FIXED}초` : ROLE_KEYS.map((k) => `${ROLES[k].name} 목표 ${rd.target?.[k] ?? "-"}초`).join(" · ")}</p>
       ${isStaff ? `<p class="msg" style="font-size:26px">내 기록 ${mineMs != null ? `${(mineMs / 1000).toFixed(2)}초` : "안 누름"}</p>` : ""}</div>
     <div class="hero">${personHtml(pid, my.name, my.team, got ? "cheer" : "idle")}</div>
-    ${isStaff ? `<div class="card pxbox"><p class="msg">${got ? `가장 가까웠어요! +${got}점` : "아쉽게 가장 가깝지는 않았어요"}</p></div>` : ""}`);
+    ${isStaff ? `<div class="card pxbox"><p class="msg">${SEC10_FIXED ? (got ? `${got === RANK_PTS[1] ? "가장 가까웠어요!" : "잘했어요!"} +${got}점` : mineMs != null ? `${Math.abs(mineMs / 1000 - SEC10_FIXED).toFixed(2)}초 차이 · 아쉽게 3위 밖이에요` : "이번엔 못 눌렀어요")
+      : got ? `가장 가까웠어요! +${got}점` : "아쉽게 가장 가깝지는 않았어요"}</p></div>` : ""}`);
   if (isStaff) resultSoundTimer = setTimeout(() => (got ? sfx.win() : sfx.lose()), 1200);
 }
 
