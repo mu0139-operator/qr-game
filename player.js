@@ -4,7 +4,7 @@ import {
   GAMES, NUNCHI_QS, NUNCHI_PTS, SEC10, gameTitle, answerersOf, optionsOf, scoreChoice, sec10RoundPts,
   beats, infoOf, personHtml, cupHtml, fmt, esc, store, computeOverall, titleHtml, HANDS, HAND_KEYS,
   ROLE_LABEL, TEAM_WORD, rolePtsText, SOLO, staffPodium, computeOverallSolo,
-  TITLE_FULL, SEC10_FIXED, RANK_PTS
+  TITLE_FULL, SEC10_FIXED, RANK_PTS, FINAL, raceTitle
 } from "./common.js";
 import { sfx } from "./sound.js";
 
@@ -26,6 +26,8 @@ db.listen("players", (v) => { S.players = v || {}; render(); });
 db.listen("race/id", (v) => { S.race = { ...S.race, id: v }; render(); });
 db.listen("race/roster", (v) => { S.race = { ...S.race, roster: v || [] }; render(); });
 db.listen("race/finish", (v) => { S.race = { ...S.race, finish: v || {} }; render(); });
+db.listen("race/mode", (v) => { S.race = { ...S.race, mode: v || "tap" }; render(); });
+db.listen("race/goal", (v) => { S.race = { ...S.race, goal: v || RACE_M }; upd?.(); });
 db.listen("game", (v) => { S.game = v || {}; render(); });
 db.listen("results", (v) => { S.results = v; render(); });
 db.listen("history", (v) => { S.history = v || {}; render(); });
@@ -53,7 +55,7 @@ function render() {
   const histCnt = Object.keys(S.history || {}).length;
   let key;
   if (!m || editing) key = "join";
-  else if (ph === "race" && inRace) key = `race:${st.id}`;
+  else if (ph === "race" && inRace) key = `race:${st.id}:${S.race.mode || ""}`;
   else if (ph === "race") key = "watch";
   else if (ph === "game" && S.game.id === st.id && GAMES[st.game]) key = `game:${st.id}:${st.round}:${st.step}:${st.step === "reveal" ? `${ansKey}|${tgtKey}|${R_().cpu || ""}|${aliveCnt}` : ""}`;
   else if (ph === "game") key = "wait";
@@ -67,7 +69,9 @@ function render() {
   clearResultSound();
   if (key === "join") joinView();
   else if (key.startsWith("race:")) raceView();
-  else if (key === "watch") shell(`<div class="card pxbox"><p class="msg">경기가 진행 중이에요</p><p class="muted">이번 경기는 관전하고, 다음 경기부터 함께해요!</p></div>`);
+  else if (key === "watch") shell(FINAL
+    ? `<p class="big pxtext" style="font-size:40px">📣 결승전!</p><div class="card pxbox"><p class="msg">${esc(raceTitle(S.race.mode))}</p><p class="muted">예선을 통과한 선수들이 달리고 있어요.<br>큰 화면을 보며 힘껏 응원해 주세요!</p></div><div class="hero">${personHtml(pid, m.name, m.team, "cheer")}</div>`
+    : `<div class="card pxbox"><p class="msg">경기가 진행 중이에요</p><p class="muted">이번 경기는 관전하고, 다음 경기부터 함께해요!</p></div>`);
   else if (key === "wait") shell(`<div class="card pxbox"><p class="msg">불러오는 중…</p></div>`);
   else if (key.startsWith("game:")) gameView();
   else if (key.startsWith("result")) resultView();
@@ -148,6 +152,38 @@ function stopFlush() {
   if (flushTimer) { clearInterval(flushTimer); flushTimer = null; }
 }
 
+// 100M = goal 번 (기본 100번 터치, 결승은 더 많이). 흔들기 모드는 휴대폰을 흔든 횟수로 달려요
+const goal = () => S.race.goal || RACE_M;
+let motionOn = false, lastShake = 0, prevMag = null;
+function onMotion(e) {
+  const a = e.acceleration?.x != null ? e.acceleration : null;
+  const g = e.accelerationIncludingGravity;
+  let mag;
+  if (a) mag = Math.hypot(a.x || 0, a.y || 0, a.z || 0);
+  else if (g) mag = Math.abs(Math.hypot(g.x || 0, g.y || 0, g.z || 0) - 9.8);
+  else return;
+  const now = performance.now();
+  // 세게 흔든 순간 한 번 = 한 걸음 (너무 촘촘한 떨림은 무시)
+  if (mag > 13 && (prevMag == null || prevMag <= 13 || now - lastShake > 260) && now - lastShake > 130) { lastShake = now; step(); }
+  prevMag = mag;
+}
+async function enableMotion() {
+  try {
+    if (typeof DeviceMotionEvent !== "undefined" && typeof DeviceMotionEvent.requestPermission === "function") {
+      const r = await DeviceMotionEvent.requestPermission();   // 아이폰: 버튼을 눌러야 허용 창이 떠요
+      if (r !== "granted") throw new Error("denied");
+    }
+    if (!motionOn) { window.addEventListener("devicemotion", onMotion); motionOn = true; }
+    raceUpdate();
+    return true;
+  } catch (e) {
+    const w = $("mw"); if (w) w.innerHTML = `<p class="msg">센서를 켜지 못했어요</p><p class="muted">설정에서 동작 및 방향 접근을 허용한 뒤 다시 눌러 주세요</p>`;
+    return false;
+  }
+}
+function stopMotion() { if (motionOn) { window.removeEventListener("devicemotion", onMotion); motionOn = false; } }
+window.__shake = () => step();   // 테스트용
+
 function raceView() {
   const m = me();
   if (!m) return;
@@ -161,32 +197,94 @@ function raceView() {
     finishSaved = false;
   }
   if (S.race.finish?.[pid] != null) { finished = true; finishSaved = true; }
+  const shake = S.race.mode === "shake";
+  const needPerm = shake && typeof DeviceMotionEvent !== "undefined" && typeof DeviceMotionEvent.requestPermission === "function";
   shell(`<div id="cdw" style="display:none;flex-direction:column;align-items:center;gap:10px">
-      <p class="msg pxtext">🏃 100M 달리기</p>
+      <p class="msg pxtext">${shake ? "📳" : "🏃"} ${esc(raceTitle(S.race.mode))}</p>
       <p class="big pxtext" id="cdn" style="font-size:120px">3</p>
-      <div class="card pxbox"><p class="msg">출발하면 화면을 빠르게 연타!</p><p class="muted">한 번 누를 때마다 1m씩 달려요</p></div></div>
+      <div class="card pxbox" id="mw">${shake
+        ? `<p class="msg">출발하면 휴대폰을 힘껏 흔들어요!</p><p class="muted">한 번 흔들 때마다 앞으로 달려요 · 휴대폰을 꽉 쥐세요!</p>
+           ${needPerm ? `<button class="btn gold" id="perm" style="margin-top:10px">📳 흔들기 센서 켜기</button>` : ""}`
+        : `<p class="msg">출발하면 화면을 빠르게 연타!</p><p class="muted">${goal() > RACE_M ? `결승은 ${goal()}번을 눌러야 100m예요. 끝까지 힘내요!` : "한 번 누를 때마다 1m씩 달려요"}</p>`}</div></div>
     <div id="runw" style="display:none;width:100%;flex:1;flex-direction:column;gap:12px">
       <div class="meter pxtext" id="mt">0m</div>
       <div class="mini"><span class="fl"></span><div class="me" id="me">${personHtml(pid, m.name, m.team, "run")}</div></div>
-      <button class="pad" id="pad"><b>탭! 탭!</b><span>빠르게 연타하세요</span></button></div>
+      ${shake
+        ? `<div class="pad shake" id="pad"><b>📳 흔들어!</b><span id="sh">휴대폰을 위아래로 힘껏!</span></div>`
+        : `<button class="pad" id="pad"><b>탭! 탭!</b><span>빠르게 연타하세요</span></button>`}</div>
     <div id="finw" style="display:none;flex-direction:column;align-items:center;gap:12px">
       <p class="big pxtext">골인!</p><div class="hero">${personHtml(pid, m.name, m.team, "cheer")}</div>
       <div class="card pxbox"><p class="msg" id="ft"></p><p class="muted" id="fr"></p></div></div>`);
-  $("pad")?.addEventListener("pointerdown", (e) => { e.preventDefault(); tap(); });
+  if (shake) {
+    $("perm")?.addEventListener("click", async () => { if (await enableMotion()) { $("perm").textContent = "✅ 센서 켜짐 · 출발을 기다려요"; $("perm").disabled = true; } });
+    if (!needPerm) enableMotion();
+    $("pad")?.addEventListener("click", () => { if (!motionOn) enableMotion(); });   // 센서를 못 켰으면 흔들기 판을 눌러 켜기
+  } else {
+    stopMotion();
+    $("pad")?.addEventListener("pointerdown", (e) => { e.preventDefault(); step(); });
+  }
   stopFlush();
   flushTimer = setInterval(() => {
-    if (S.state.phase !== "race" || S.state.id !== raceId) { stopFlush(); return; }
+    if (S.state.phase !== "race" || S.state.id !== raceId) { stopFlush(); stopMotion(); return; }
     if (finished && !finishSaved && S.race.finish?.[pid] == null) {
       const t = Math.max(0, db.now() - (S.state.startAt || 0));
       finishSaved = true;
-      db.update("race", { [`pos/${pid}`]: RACE_M, [`finish/${pid}`]: t });
+      db.update("race", { [`pos/${pid}`]: goal(), [`finish/${pid}`]: t });
     } else if (!finished && taps !== sent) {
       sent = taps;
-      db.set(`race/pos/${pid}`, taps); } }, 200); tickFn = raceUpdate; upd = raceUpdate; raceUpdate(); }  function tap() { if (finished || S.state.phase !== "race" || db.now() < (S.state.startAt || 0)) return; taps = Math.min(RACE_M, taps + 1); sfx.tap(); if (taps >= RACE_M) { finished = true; finishSaved = true; const t = Math.max(0, db.now() - (S.state.startAt || 0)); sent = taps; sfx.goal(); db.update("race", { [`pos/${pid}`]: RACE_M, [`finish/${pid}`]: t }); } raceUpdate(); }  function raceUpdate() { const cdw = $("cdw"), runw = $("runw"), finw = $("finw"); if (!cdw) return; const left = (S.state.startAt || 0) - db.now(); cdSound(left); const show = (el) => [cdw, runw, finw].forEach((x) => (x.style.display = x === el ? "flex" : "none")); if (finished || S.race.finish?.[pid] != null) { finished = true; show(finw); const fin = S.race.finish || {}; const mine = fin[pid]; if ($("ft")) $("ft").textContent = mine != null ? `기록 ${fmt(mine)}` : "기록 저장 중…";
+      db.set(`race/pos/${pid}`, taps);
+    }
+  }, 200);
+  tickFn = raceUpdate;
+  upd = raceUpdate;
+  raceUpdate();
+}
+
+// 한 걸음 (터치 한 번 또는 흔들기 한 번)
+function step() {
+  if (finished || S.state.phase !== "race" || db.now() < (S.state.startAt || 0)) return;
+  taps = Math.min(goal(), taps + 1);
+  sfx.tap();
+  if (S.race.mode === "shake" && navigator.vibrate) navigator.vibrate(12);
+  if (taps >= goal()) {
+    finished = true;
+    finishSaved = true;
+    stopMotion();
+    const t = Math.max(0, db.now() - (S.state.startAt || 0));
+    sent = taps;
+    sfx.goal();
+    db.update("race", { [`pos/${pid}`]: goal(), [`finish/${pid}`]: t });
+  }
+  raceUpdate();
+}
+
+function raceUpdate() {
+  const cdw = $("cdw"), runw = $("runw"), finw = $("finw");
+  if (!cdw) return;
+  const left = (S.state.startAt || 0) - db.now();
+  cdSound(left);
+  const show = (el) => [cdw, runw, finw].forEach((x) => (x.style.display = x === el ? "flex" : "none"));
+  if (finished || S.race.finish?.[pid] != null) {
+    finished = true;
+    show(finw);
+    const fin = S.race.finish || {};
+    const mine = fin[pid];
+    if ($("ft")) $("ft").textContent = mine != null ? `기록 ${fmt(mine)}` : "기록 저장 중…";
     if (mine != null && $("fr")) {
       const rank = Object.values(fin).filter((t) => t < mine).length + 1;
-      $("fr").textContent = `지금까지 ${rank}등 · 결승 통과 ${Object.keys(fin).length}/${(S.race.roster || []).length}명`; } } else if (left > 0) { show(cdw); if ($("cdn")) $("cdn").textContent = Math.ceil(left / 1000); } else { show(runw); if ($("mt")) $("mt").textContent = `${taps}m`;
-    if ($("me")) $("me").style.left = `${4 + (taps / RACE_M) * 86}%`; } }
+      $("fr").textContent = `지금까지 ${rank}등 · 결승 통과 ${Object.keys(fin).length}/${(S.race.roster || []).length}명`;
+    }
+  } else if (left > 0) {
+    show(cdw);
+    if ($("cdn")) $("cdn").textContent = Math.ceil(left / 1000);
+  } else {
+    show(runw);
+    const meters = Math.floor((taps / goal()) * 100);
+    if ($("mt")) $("mt").textContent = `${meters}m`;
+    if ($("me")) $("me").style.left = `${4 + (taps / goal()) * 86}%`;
+    if ($("sh") && S.race.mode === "shake") $("sh").textContent = motionOn ? `${taps} / ${goal()}번 흔들었어요` : "센서가 꺼져 있어요 · 여기를 눌러 켜 주세요";
+  }
+}
 
 // ---------- 라운드형 게임 공통 ----------
 function gameView() { const st = S.state; if (st.game === "sec10") return st.step === "setup" ? secSetupView() : st.step === "run" ? secRunView() : secRevealView(); if (st.game === "rpss") return st.step === "reveal" ? survRevealView() : survPickView(); return st.step === "reveal" ? choiceRevealView() : choicePickView(); }
@@ -461,7 +559,7 @@ function podiumResultView(R) {
   const myLine = !mine ? (race && R.ranking.some((r) => r.pid === pid && r.t == null) ? "미완주 · 수고하셨어요!" : "수고하셨어요!")
     : `내 순위 ${mine.prank}위 · ${scoreOf(mine)}${mine.prank === 1 ? " 🎉" : ""}`;
   shell(`<p class="big pxtext" style="font-size:40px">🏁 경기 종료</p>
-    <div class="card pxbox"><p class="muted" style="margin:0">${esc(race ? "100M 달리기" : R.title || "")} 결과 · 개인전</p>
+    <div class="card pxbox"><p class="muted" style="margin:0">${esc(race ? R.title || "100M 달리기" : R.title || "")} 결과 · 개인전</p>
       ${topLines(rows, scoreOf)}</div>
     <div class="hero">${personHtml(pid, m?.name || "", m?.team || "", won ? "cheer" : "idle")}</div>
     ${TEAMS[m?.team] ? `<div class="card pxbox"><p class="msg">${myLine}</p></div>` : ""}`);
