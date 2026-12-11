@@ -27,7 +27,7 @@ const VARIANTS = {
     // 예선 4게임 점수로 4명을 뽑아 100M 달리기 결승 (터치 또는 흔들기)
     sections: [{ title: "예선", keys: ["rps-boss", "rps-guk", "nunchi", "rpss"] }, { title: "결승 · 예선 상위 4명", keys: ["race", "race-shake"] }],
     spare: ["sec10", "oddeven", "cup"],
-    final: { size: 4, tap: 300, shake: 150 },   // 결승은 길게: 터치 300번 / 흔들기 150번 = 100m
+    final: { size: 4, tap: 300, shake: 100 },   // 결승은 길게: 터치 300번 / 흔들기 100번 = 100m
     teams: {
       bugas:  { name: "부가가치세과", short: "부가", color: "#1FA38A" },
       somok:  { name: "소득재산세과", short: "소득재산", color: "#3D7DD8" },
