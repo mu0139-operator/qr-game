@@ -5,11 +5,12 @@ import {
   HANDS, beats, infoOf, personHtml, cupHtml, fmt, esc, computeResults, computeGameResults,
   historyKey, historyEntry, computeOverall, RANK_PTS, titleHtml, computeSurvival, ROBOT, HAND_KEYS,
   VARIANT, ROLE_LABEL, TEAM_WORD, rolePtsText, SOLO, GAME_ORDER, GAME_SPARE, staffPodium, computeOverallSolo,
-  TITLE_FULL, HIDE_COUNTS, SEC10_FIXED, GAME_SECTIONS, FINAL, PRELIM, GAME_NAMES, isRaceKey, raceDef, qualifiers
-} from "./common.js?v=2612111648";
-import { ROOM_CODE } from "./firebase-config.js?v=2612111648";
-import { APP_VERSION, reloadIfOutdated } from "./common.js?v=2612111648";
-import { sfx, isMuted, setMuted, bgm } from "./sound.js?v=2612111648";
+  TITLE_FULL, HIDE_COUNTS, SEC10_FIXED, GAME_SECTIONS, FINAL, PRELIM, GAME_NAMES, isRaceKey, raceDef, qualifiers,
+  MOLE, MOLE_PTS, moleSchedule, moleResults, MOLE_SVG, GOLD_SVG, BOMB_SVG
+} from "./common.js?v=2612112039";
+import { ROOM_CODE } from "./firebase-config.js?v=2612112039";
+import { APP_VERSION, reloadIfOutdated } from "./common.js?v=2612112039";
+import { sfx, isMuted, setMuted, bgm } from "./sound.js?v=2612112039";
 
 const $ = (q) => document.querySelector(q);
 const app = $("#app"), controls = $("#controls"), cdEl = $("#cd");
@@ -55,6 +56,7 @@ db.listen("race", (v) => {
   // 위치가 초당 수백 번 들어와도 화면은 한 프레임에 한 번만 갱신
   raceFrame = requestAnimationFrame(() => { raceFrame = 0; render(); updateRace(); checkEnd(); });
 });
+db.listen("mole/score", (v) => { S.moleScore = v || {}; });   // 두더지 점수는 따로 (휴대폰들은 구독 안 함)
 db.listen("game", (v) => { S.game = v || {}; if (S.state.phase === "game") { render(); view?.update?.(); } });
 // 진행 화면이 최신 버전임을 알려서, 예전 화면을 띄워 둔 휴대폰이 스스로 새로 고침하게
 db.get("meta/ver").then((v) => { if (APP_VERSION && !(v > APP_VERSION)) db.set("meta/ver", APP_VERSION); else reloadIfOutdated(v); });
@@ -199,7 +201,8 @@ function gameOrder() {
     { key: "cup", icon: "🥤", name: "컵 아래 숨기기", run: () => startGame("cup") },
     { key: "nunchi", icon: "👀", name: "눈치 게임", run: () => startGame("nunchi") },
     { key: "sec10", icon: "⏱️", name: "10초 맞히기", run: () => startGame("sec10") },
-    { key: "rpss", icon: "🤖", name: "가위바위보 서바이벌", solo: !SOLO, run: () => startGame("rpss") }
+    { key: "rpss", icon: "🤖", name: "가위바위보 서바이벌", solo: !SOLO, run: () => startGame("rpss") },
+    { key: "mole", icon: "🔨", name: "두더지 잡기", run: () => startGame("mole") }
   ];
   const pick = (keys) => keys.map((k) => {
     const d = isRaceKey(k) && raceDef(k);
@@ -209,7 +212,7 @@ function gameOrder() {
     return { ...g, icon: nm?.icon || (d ? (d.mode === "shake" ? "📳" : d.final ? "🏆" : "🏃") : g.icon), name: nm?.list || d?.list || g.name, solo: nm ? false : g.solo };
   }).filter(Boolean);
   const main = GAME_SECTIONS ? GAME_SECTIONS.flatMap((sec) => pick(sec.keys).map((g) => ({ ...g, sec: sec.title })))
-    : GAME_ORDER ? pick(GAME_ORDER) : all.filter((g) => g.key !== "race-shake");
+    : GAME_ORDER ? pick(GAME_ORDER) : all.filter((g) => g.key !== "race-shake" && g.key !== "mole");
   const spare = pick(GAME_SPARE).map((g) => ({ ...g, spare: true }));
   return [...main, ...spare];
 }
@@ -407,7 +410,7 @@ async function endRace() {
 // ---------- 라운드형 게임 공통 ----------
 async function startGame(game, mode = null) {
   const id = String(Date.now());
-  const st = game === "sec10"
+  const st = game === "sec10" || game === "mole"
     ? { phase: "game", game, id, round: 1, step: "setup" }
     : { phase: "game", game, mode, id, round: 1, step: "pick", endAt: db.now() + GAMES[game].sec * 1000 };
   const g = { id, game, mode };
@@ -443,6 +446,7 @@ const header = (extra = "") => {
 
 function gameView() {
   const st = S.state;
+  if (st.game === "mole") return st.step === "setup" ? moleSetupView() : moleRunView();
   if (st.game === "sec10") return st.step === "setup" ? secSetupView() : st.step === "run" ? secRunView() : secRevealView();
   if (st.game === "rpss") return st.step === "reveal" ? survRevealView() : survPickView();
   return st.step === "reveal" ? choiceRevealView() : choicePickView();
@@ -732,12 +736,88 @@ function secFixedReveal(rd, staff, b, pct, maxS) {
   return {};
 }
 
+// ---------- 두더지 잡기 (진행 화면) ----------
+function moleSetupView() {
+  app.innerHTML = `<div class="rps">${moleHeader()}
+    <div class="sec-run mole-intro">
+      <div class="mole-row">${MOLE_SVG}${GOLD_SVG}${BOMB_SVG}</div>
+      <p class="pxtext rps-big">${MOLE.sec}초 동안 두더지를 잡아라!</p>
+      <p class="pxbox rps-pts">각자 휴대폰에 똑같은 두더지가 동시에 튀어나와요<br>두더지 <b>+${MOLE_PTS.mole}</b> · 황금 두더지 <b>+${MOLE_PTS.gold}</b> · 폭탄 <b>${MOLE_PTS.bomb}</b></p>
+    </div></div>`;
+  setControls([
+    { label: "로비로 (중단)", cls: "ghost", on: () => db.update("", { state: { phase: "lobby" } }) },
+    { label: "🔨 시작!", cls: "gold", on: startMoleRun }
+  ]);
+  sfx.start();
+  return {};
+}
+const moleHeader = () => `<div class="race-top"><h1>${GAMES.mole.icon} ${esc(GAMES.mole.name)}</h1><span class="sp"></span><span class="clock" id="clk"></span></div>`;
+async function startMoleRun() {
+  const st = S.state;
+  const startAt = db.now() + 4000;
+  await db.update("", { mole: null, state: { ...st, step: "run", seed: Math.floor(Math.random() * 2 ** 31), startAt, endAt: startAt + MOLE.sec * 1000 } });
+}
+let moleFinishing = false;
+async function finishMole() {
+  if (moleFinishing) return;
+  moleFinishing = true;
+  const results = moleResults(S.players, S.moleScore);
+  await db.update("", { results, "history/mole": historyEntry(results), "played/mole": true, state: { phase: "result", id: S.state.id } });
+  moleFinishing = false;
+}
+function moleRunView() {
+  const st = S.state;
+  const pops = moleSchedule(st.seed);
+  const byHole = Array.from({ length: MOLE.holes }, () => []);
+  pops.forEach((p) => byHole[p.h].push(p));
+  const svg = { mole: MOLE_SVG, gold: GOLD_SVG, bomb: BOMB_SVG };
+  app.innerHTML = `<div class="rps">${moleHeader()}
+    <div class="mole-tv">
+      <div class="mole-grid tv pxbox" id="mg">${byHole.map((_, h) => `<div class="hole" data-h="${h}"><div class="mol"></div></div>`).join("")}</div>
+      <div class="mole-board pxbox"><div class="order-title">실시간 순위</div><div id="lb"></div><div class="muted" id="lbn"></div></div>
+    </div>
+    <div class="mole-cd pxtext" id="mcd"></div></div>`;
+  const holes = [...app.querySelectorAll("#mg .hole")];
+  let shown = new Array(MOLE.holes).fill(-1), lastLb = "";
+  const draw = () => {
+    if (!document.body.contains(holes[0])) return clearInterval(timer);
+    const el = db.now() - st.startAt;
+    const cd = $("#mcd");
+    if (cd) { cd.textContent = el < 0 ? Math.ceil(-el / 1000) : el < 700 ? "시작!" : ""; cd.style.display = cd.textContent ? "" : "none"; }
+    const clk = $("#clk");
+    if (clk) clk.textContent = el < 0 ? "" : `${Math.max(0, Math.ceil((MOLE.sec * 1000 - el) / 1000))}초`;
+    holes.forEach((hd, h) => {
+      const p = byHole[h].find((x) => el >= x.t && el < x.t + x.d);
+      const i = p ? p.i : -1;
+      if (i === shown[h]) return;
+      shown[h] = i;
+      hd.className = `hole ${p ? `up ${p.type}` : ""}`;
+      hd.firstChild.innerHTML = p ? svg[p.type] : "";
+    });
+    const rows = moleResults(S.players, S.moleScore).ranking;
+    const key = rows.slice(0, 8).map((r) => r.pid + r.pts).join();
+    if (key !== lastLb) {
+      lastLb = key;
+      $("#lb").innerHTML = rows.slice(0, 8).map((r) => `<div class="sb-row big" style="--c:${(TEAMS[r.team] || ROLES[r.team])?.color || "#999"}"><span>${r.rank}. ${esc(r.name)}</span><b>${r.pts}점</b></div>`).join("") || `<p class="muted">점수를 기다리는 중…</p>`;
+      $("#lbn").textContent = rows.length ? `참가 ${rows.length}명` : "";
+    }
+  };
+  const timer = setInterval(draw, 60);
+  draw();
+  setControls([
+    { label: "로비로 (중단)", cls: "ghost", on: () => db.update("", { state: { phase: "lobby" } }) },
+    { label: "지금 끝내고 결과", cls: "red", on: finishMole }
+  ]);
+  return {};
+}
+
 // 라운드형 게임 타이머 (시간이 끝나면 자동 공개)
 setInterval(() => {
   if (S.state.phase !== "game") return;
   view?.tick?.();
   const st = S.state;
-  if (st.game === "rpss" && st.step === "pick" && db.now() > st.endAt + 600) revealSurvival();
+  if (st.game === "mole" && st.step === "run" && db.now() > st.endAt + 1800) finishMole();
+  else if (st.game === "rpss" && st.step === "pick" && db.now() > st.endAt + 600) revealSurvival();
   else if (st.game !== "sec10" && st.game !== "rpss" && st.step === "pick" && db.now() > st.endAt + 600) revealRound();
 }, 200);
 

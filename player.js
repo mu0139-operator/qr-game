@@ -5,10 +5,12 @@ import {
   beats, infoOf, personHtml, cupHtml, fmt, esc, store, computeOverall, titleHtml, HANDS, HAND_KEYS,
   ROLE_LABEL, TEAM_WORD, rolePtsText, SOLO, staffPodium, computeOverallSolo,
   TITLE_FULL, SEC10_FIXED, RANK_PTS, FINAL, PRELIM, qualifiers
-} from "./common.js?v=2612111648";
+,
+  MOLE, MOLE_PTS, moleSchedule, MOLE_SVG, GOLD_SVG, BOMB_SVG
+} from "./common.js?v=2612112039";
 const raceName = () => S.race.title || "100M 달리기";
-import { sfx } from "./sound.js?v=2612111648";
-import { reloadIfOutdated } from "./common.js?v=2612111648";
+import { sfx } from "./sound.js?v=2612112039";
+import { reloadIfOutdated } from "./common.js?v=2612112039";
 
 const app = document.getElementById("app");
 let pid = store("pid");
@@ -315,8 +317,80 @@ function raceUpdate() {
   }
 }
 
+// ---------- 두더지 잡기 ----------
+// 모두 같은 seed로 같은 두더지를 봐요. 내 점수만 mole/score/<pid>에 0.3초마다 올려요
+let moleState = null, moleTimer = null;
+function moleView() {
+  const st = S.state, m = me();
+  if (st.step !== "run") {
+    return shell(`<p class="big pxtext" style="font-size:40px">🔨 두더지 잡기</p>
+      <div class="card pxbox"><div style="display:flex;gap:14px;justify-content:center">${MOLE_SVG}${GOLD_SVG}${BOMB_SVG}</div>
+        <p class="msg">${MOLE.sec}초 동안 튀어나오는 두더지를 톡!</p>
+        <p class="muted">두더지 +${MOLE_PTS.mole} · 황금 두더지 +${MOLE_PTS.gold} · 폭탄 ${MOLE_PTS.bomb}<br>곧 시작해요. 화면을 보고 기다려 주세요!</p></div>`);
+  }
+  if (!moleState || moleState.id !== st.id || moleState.seed !== st.seed) {
+    moleState = { id: st.id, seed: st.seed, score: 0, sent: null, hit: new Set(), pops: moleSchedule(st.seed) };
+    db.get(`mole/score/${pid}`).then((v) => { if (typeof v === "number" && moleState.sent == null) { moleState.score = v; moleState.sent = v; } });
+  }
+  const ms = moleState;
+  const byHole = Array.from({ length: MOLE.holes }, () => []);
+  ms.pops.forEach((p) => byHole[p.h].push(p));
+  const svg = { mole: MOLE_SVG, gold: GOLD_SVG, bomb: BOMB_SVG };
+  shell(`<div class="mole-top"><span class="pxtext" id="msc">0점</span><span class="pxtext" id="mtm"></span></div>
+    <div class="mole-grid" id="mg">${byHole.map((_, h) => `<div class="hole" data-h="${h}"><div class="mol"></div><i class="pop"></i></div>`).join("")}</div>
+    <div class="mole-cd pxtext" id="mcd"></div>
+    <div class="card pxbox" id="mend" style="display:none"><p class="msg" id="mendt"></p><p class="muted">결과 발표를 기다려 주세요!</p></div>`);
+  const holes = [...document.querySelectorAll("#mg .hole")];
+  const shown = new Array(MOLE.holes).fill(-1);
+  const active = (h, el) => byHole[h].find((x) => el >= x.t && el < x.t + x.d);
+  holes.forEach((hd, h) => hd.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    const el = db.now() - st.startAt;
+    if (el < 0 || el > MOLE.sec * 1000) return;
+    const p = active(h, el);
+    if (!p || ms.hit.has(p.i)) return;
+    ms.hit.add(p.i);
+    const pts = MOLE_PTS[p.type];
+    ms.score += pts;
+    hd.classList.add("bonk");
+    const f = hd.querySelector(".pop"); f.textContent = pts > 0 ? `+${pts}` : `${pts}`; f.className = `pop show ${pts > 0 ? "" : "neg"}`;
+    setTimeout(() => (f.className = "pop"), 450);
+    if (p.type === "bomb") { sfx.lose(); navigator.vibrate?.(120); } else if (p.type === "gold") { sfx.join(); navigator.vibrate?.(20); } else { sfx.pick(); navigator.vibrate?.(15); }
+    $("msc").textContent = `${ms.score}점`;
+  }));
+  const loop = () => {
+    if (!document.body.contains(holes[0]) || S.state.id !== ms.id) { clearInterval(moleTimer); moleTimer = null; return; }
+    const el = db.now() - st.startAt, total = MOLE.sec * 1000;
+    const cd = $("mcd");
+    cd.textContent = el < 0 ? Math.ceil(-el / 1000) : el < 600 ? "시작!" : "";
+    cd.style.display = cd.textContent ? "" : "none";
+    if (el < 0) cdSound(-el);
+    $("mtm").textContent = el < 0 ? "" : `${Math.max(0, Math.ceil((total - el) / 1000))}초`;
+    $("msc").textContent = `${ms.score}점`;
+    holes.forEach((hd, h) => {
+      const p = el >= 0 && el < total ? active(h, el) : null;
+      const i = p ? p.i : -1;
+      if (i === shown[h]) return;
+      shown[h] = i;
+      hd.className = `hole ${p ? `up ${p.type}` : ""}`;
+      hd.querySelector(".mol").innerHTML = p ? svg[p.type] : "";
+    });
+    if (el >= total) {
+      $("mg").style.opacity = ".45";
+      $("mend").style.display = "";
+      $("mendt").textContent = `끝! 내 점수 ${ms.score}점`;
+    }
+  };
+  clearInterval(moleTimer);
+  moleTimer = setInterval(() => {   // 화면 다시 그리기 + 내 점수 올리기 (race용 flushTimer와 따로)
+    loop();
+    if (ms.score !== ms.sent && S.state.id === ms.id) { ms.sent = ms.score; db.set(`mole/score/${pid}`, ms.score); }
+  }, 50);
+  loop();
+}
+
 // ---------- 라운드형 게임 공통 ----------
-function gameView() { const st = S.state; if (st.game === "sec10") return st.step === "setup" ? secSetupView() : st.step === "run" ? secRunView() : secRevealView(); if (st.game === "rpss") return st.step === "reveal" ? survRevealView() : survPickView(); return st.step === "reveal" ? choiceRevealView() : choicePickView(); }
+function gameView() { const st = S.state; if (st.game === "mole") return moleView(); if (st.game === "sec10") return st.step === "setup" ? secSetupView() : st.step === "run" ? secRunView() : secRevealView(); if (st.game === "rpss") return st.step === "reveal" ? survRevealView() : survPickView(); return st.step === "reveal" ? choiceRevealView() : choicePickView(); }
 
 // ---------- 가위바위보 서바이벌 (개인전) ----------
 const amAlive = () => !!S.game?.alive?.[pid]; const aliveCount = () => Object.keys(S.game?.alive || {}).length; function survPickView() { const st = S.state, n = st.round, my = me(); if (!my) return; const title = `🤖 가위바위보 서바이벌 · ROUND ${n}`;

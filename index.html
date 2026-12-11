@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#2F6FD0">
 <title>성실납세지원국 모바일 체육대회</title>
-<link rel="stylesheet" href="style.css?v=2612111648">
+<link rel="stylesheet" href="style.css?v=2612112039">
 <link rel="preload" href="vendor/galmuri/Galmuri11-Bold.woff2" as="font" type="font/woff2" crossorigin>
 <style>
   body { overscroll-behavior: none; touch-action: manipulation; user-select: none; -webkit-user-select: none; background: #8FD3FF; }
@@ -35,6 +35,17 @@
   .pad:active { transform: translate(6px, 6px); box-shadow: 2px 2px 0 var(--ink); }
   .pad b { font-size: 52px; }
   .pad span { font-size: 17px; }
+  .mole-top { display: flex; justify-content: space-between; width: 100%; font-size: 34px; color: #fff; text-shadow: 3px 3px 0 #1D2433; }
+  .mole-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 10px; width: 100%; background: #4E9A3A; border: 4px solid #1D2433; touch-action: none; user-select: none; }
+  .hole { position: relative; aspect-ratio: 1; background: radial-gradient(ellipse at 50% 78%, #2B1A10 0 34%, #5B3A22 35% 44%, transparent 45%); overflow: hidden; }
+  .hole .mol { position: absolute; left: 14%; right: 14%; bottom: 18%; transform: translateY(110%); transition: transform .07s steps(2); pointer-events: none; }
+  .hole.up .mol { transform: translateY(0); }
+  .hole.bonk .mol { transform: translateY(40%) scaleY(.7); }
+  .hole .mol svg { width: 100%; height: auto; display: block; }
+  .hole .pop { position: absolute; left: 0; right: 0; top: 8%; text-align: center; font-style: normal; font-family: "Galmuri11B", monospace; font-size: 26px; color: #FFD84A; text-shadow: 2px 2px 0 #1D2433; opacity: 0; pointer-events: none; }
+  .hole .pop.show { animation: popup .45s ease-out; } .hole .pop.neg { color: #FF6B6B; }
+  @keyframes popup { 0% { opacity: 1; transform: translateY(10px); } 100% { opacity: 0; transform: translateY(-20px); } }
+  .mole-cd { position: fixed; inset: 0; display: grid; place-items: center; font-size: 140px; color: #FFD84A; text-shadow: 6px 6px 0 #1D2433; pointer-events: none; z-index: 30; }
   .pads { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; width: 100%; }
   .pad.lr { min-height: 44vh; background: #E9EDF4; padding: 0; }
   .pad.lr.next { background: var(--gold); }
@@ -76,6 +87,6 @@
 </head>
 <body>
 <div id="app"><div class="stage"><p class="muted">불러오는 중…</p></div></div>
-<script type="module" src="player.js?v=2612111648"></script>
+<script type="module" src="player.js?v=2612112039"></script>
 </body>
 </html>

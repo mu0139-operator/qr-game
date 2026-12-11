@@ -1,10 +1,10 @@
 // 성실납세지원국 모바일 체육대회 — 공통 모듈
 // 데이터는 Firebase Realtime Database의 rooms/<방코드> 아래에 저장됩니다.
 // 주소 끝에 ?mock 을 붙이면 Firebase 없이 이 브라우저 안에서만 동작하는 테스트 모드가 됩니다.
-import { firebaseConfig, ROOM_CODE } from "./firebase-config.js?v=2612111648";
+import { firebaseConfig, ROOM_CODE } from "./firebase-config.js?v=2612112039";
 // 배포할 때마다 tools/bump.py가 올려 주는 버전. 진행 화면이 새 버전이면 휴대폰이 알아서 새로 고침해요
 if (typeof window !== "undefined") window.__commonUrl = import.meta.url;   // 테스트에서 같은 모듈을 쓰려고
-export const APP_VERSION = 2612111648;
+export const APP_VERSION = 2612112039;
 // 옛 버전 화면이면 새 주소(?_=버전)로 다시 불러오기 (캐시 우회, 무한 반복 방지)
 export function reloadIfOutdated(latest) {
   if (!latest || !(latest > APP_VERSION) || typeof location === "undefined") return;
@@ -68,7 +68,7 @@ const VARIANTS = {
   songmu: {
     sub: "", main: "모바일 이벤트 게임", room: "SONGMU26", solo: true, bg: "assets/bg-party.jpg",
     hideCounts: true, sec10Fixed: 10,
-    order: ["race", "rps-guk", "nunchi", "sec10", "oddeven", "cup", "rpss"],
+    order: ["race", "rps-guk", "mole", "rpss"],
     teams: { songmu: { name: "송무과", short: "송무", color: "#3D7DD8" } },
     roles: { guk: { name: "국장님", short: "국", color: "#D08A1E", pts: 3 } }
   },
@@ -166,8 +166,39 @@ export const GAMES = {
   cup:     { name: "컵 아래 숨기기", icon: "🥤", rounds: 5, sec: 10 },
   nunchi:  { name: "눈치 게임",      icon: "👀", rounds: NUNCHI_QS.length, sec: 15 },
   sec10:   { name: "10초 맞히기",    icon: "⏱️", rounds: SEC10.rounds },
-  rpss:    { name: "가위바위보 서바이벌", icon: "🤖", rounds: 0, sec: 8, solo: true }   // 개인전 (역할 없음, 끝날 때까지)
+  rpss:    { name: "가위바위보 서바이벌", icon: "🤖", rounds: 0, sec: 8, solo: true },   // 개인전 (역할 없음, 끝날 때까지)
+  mole:    { name: "두더지 잡기", icon: "🔨", rounds: 1 }   // 다 같이 30초, 각자 휴대폰에서 같은 두더지를 동시에
 };
+
+// ---------- 두더지 잡기 ----------
+// 모든 휴대폰이 같은 seed로 똑같은 순서·타이밍의 두더지를 보게 해서 공정하게 겨뤄요
+export const MOLE = { sec: 30, holes: 9 };
+export const MOLE_PTS = { mole: 1, gold: 3, bomb: -2 };
+export function moleSchedule(seed, ms = MOLE.sec * 1000) {
+  let a = seed >>> 0;
+  const rnd = () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const pops = [], busy = new Array(MOLE.holes).fill(0);
+  let t = 500;
+  while (t < ms - 400) {
+    const k = t / ms;                         // 0 → 1 : 갈수록 빨라져요
+    const d = Math.round(1050 - 420 * k);     // 머리를 내밀고 있는 시간
+    const free = [...Array(MOLE.holes).keys()].filter((h) => busy[h] <= t);
+    if (free.length) {
+      const h = free[Math.floor(rnd() * free.length)], r = rnd();
+      const type = r < 0.08 ? "gold" : r < 0.2 ? "bomb" : "mole";
+      pops.push({ i: pops.length, t: Math.round(t), h, d, type });
+      busy[h] = t + d + 180;
+    }
+    t += 560 - 250 * k + rnd() * 160;
+  }
+  return pops;
+}
+export function moleResults(players, scores) {
+  const ranking = Object.entries(players || {}).map(([pid, p]) => ({ pid, name: p.name, team: p.team, pts: scores?.[pid] ?? 0, played: scores?.[pid] != null }))
+    .filter((r) => r.played).sort((a, b) => b.pts - a.pts);
+  ranking.forEach((r, i) => (r.rank = i > 0 && r.pts === ranking[i - 1].pts ? ranking[i - 1].rank : i + 1));
+  return { kind: "team", game: "mole", mode: null, title: GAMES.mole.name, ranking, teams: [] };
+}
 export const CHOICE_GAMES = ["rps", "oddeven", "cup", "nunchi"];
 export const gameTitle = (game, mode) => (game === "rps" ? `${ROLES[mode]?.name || ""}을 이겨라` : GAMES[game]?.name || "");
 
@@ -564,6 +595,39 @@ export function computeSurvival(players, game) {
   rows.forEach((r, i) => (r.rank = i > 0 && score(r) === score(rows[i - 1]) ? rows[i - 1].rank : i + 1));
   return { kind: "solo", game: "rpss", title: GAMES.rpss.name, champs: rows.filter((r) => r.rank === 1), ranking: rows, rounds: Object.keys(game?.rounds || {}).length };
 }
+export const MOLE_SVG = pixelSvg([
+  "...BBBBB...",
+  "..BBBBBBB..",
+  ".BBWBBBWBB.",
+  ".BBKBBBKBB.",
+  "BBBBBPBBBBB",
+  "BBBBPPPBBBB",
+  "BBBBBWBBBBB",
+  "BLLBBBBBLLB",
+  "BLLBBBBBLLB"
+], { B: "#8A5A3B", W: "#FFFFFF", K: "#1D2433", P: "#F28CA0", L: "#D9A27E" }, { cls: "mole-svg" });
+export const GOLD_SVG = pixelSvg([
+  "....Y.Y....",
+  "...YYYYY...",
+  "..GGGGGGG..",
+  ".GGWGGGWGG.",
+  ".GGKGGGKGG.",
+  "GGGGGPGGGGG",
+  "GGGGPPPGGGG",
+  "GLLGGGGGLLG",
+  "GLLGGGGGLLG"
+], { G: "#F2C230", Y: "#FF6B3D", W: "#FFFFFF", K: "#1D2433", P: "#F28CA0", L: "#FFE48A" }, { cls: "mole-svg" });
+export const BOMB_SVG = pixelSvg([
+  ".....YR....",
+  "....Y......",
+  "...KKK.....",
+  "..KKKKK....",
+  ".KKWKKKK...",
+  ".KWKKKKK...",
+  ".KKKKKKK...",
+  "..KKKKK....",
+  "...KKK....."
+], { K: "#2B2F3A", W: "#8B93A6", Y: "#FFC83D", R: "#E2574C" }, { cls: "mole-svg" });
 export const ROBOT = pixelSvg([
   "....A....",
   "....A....",
