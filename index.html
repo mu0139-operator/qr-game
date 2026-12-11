@@ -35,6 +35,11 @@
   .pad:active { transform: translate(6px, 6px); box-shadow: 2px 2px 0 var(--ink); }
   .pad b { font-size: 52px; }
   .pad span { font-size: 17px; }
+  .pads { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; width: 100%; }
+  .pad.lr { min-height: 44vh; background: #E9EDF4; padding: 0; }
+  .pad.lr.next { background: var(--gold); }
+  .pad.lr b { font-size: 46px; } .pad.lr span { font-size: 22px; font-family: "Galmuri11B", monospace; }
+  #padL b { transform: scaleX(-1); }
   .pad.shake { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; background: #E2574C; color: #fff; animation: shakepad .5s steps(2) infinite; }
   @keyframes shakepad { 0% { transform: rotate(-2deg); } 100% { transform: rotate(2deg); } }
   .mini { position: relative; width: 100%; height: 86px; background: var(--track); border: 5px solid var(--ink); box-shadow: 5px 5px 0 var(--ink); overflow: hidden; }

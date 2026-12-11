@@ -38,7 +38,7 @@ const VARIANTS = {
       "race-h1":    { name: "예선 1경기 · 부가가치세과", list: "부가가치세과 (청장님·국장님 포함)", short: "부가", goal: 100, teams: ["bugas", "boss", "guk"] },
       "race-h2":    { name: "예선 2경기 · 소득재산세과", list: "소득재산세과", short: "소득재산", goal: 100, teams: ["somok"] },
       "race-h3":    { name: "예선 3경기 · 법인세과", list: "법인세과", short: "법인", goal: 100, teams: ["beopin"] },
-      "race-final": { name: "100M 달리기 결승", list: "100M 달리기 결승", goal: 300, final: true }
+      "race-final": { name: "100M 달리기 결승", list: "100M 달리기 결승", goal: 200, final: true }
     },
     names: { rpss: { list: "전체 가위바위보", short: "가위바위보", icon: "✊" } },
     teams: {

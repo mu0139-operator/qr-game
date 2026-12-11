@@ -193,6 +193,7 @@ function raceView() {
   if (raceId !== S.state.id) {
     raceId = S.state.id;
     taps = 0;
+    lastSide = ""; lastStepAt = 0;
     // 화면을 새로 고친 경우 내 위치만 한 번 불러와서 이어 달리기
     db.get(`race/pos/${pid}`).then((v) => { if (typeof v === "number" && v > taps && !finished) { taps = v; sent = v; raceUpdate(); } });
     sent = taps;
@@ -208,13 +209,14 @@ function raceView() {
       <div class="card pxbox" id="mw">${shake
         ? `<p class="msg">출발하면 휴대폰을 힘껏 흔들어요!</p><p class="muted">한 번 흔들 때마다 앞으로 달려요 · 휴대폰을 꽉 쥐세요!</p>
            ${needPerm ? `<button class="btn gold" id="perm" style="margin-top:10px">📳 흔들기 센서 켜기</button>` : ""}`
-        : `<p class="msg">출발하면 화면을 빠르게 연타!</p><p class="muted">${goal() > RACE_M ? `${goal()}번을 눌러야 100m예요. 끝까지 힘내요!` : "한 번 누를 때마다 1m씩 달려요"}</p>`}</div></div>
+        : `<p class="msg">출발하면 왼발·오른발을 번갈아 빠르게!</p><p class="muted">같은 쪽을 연달아 누르면 안 나가요 · ${goal() > RACE_M ? `${goal()}걸음이면 100m. 끝까지 힘내요!` : "한 걸음에 1m씩 달려요"}</p>`}</div></div>
     <div id="runw" style="display:none;width:100%;flex:1;flex-direction:column;gap:12px">
       <div class="meter pxtext" id="mt">0m</div>
       <div class="mini"><span class="fl"></span><div class="me" id="me">${personHtml(pid, m.name, m.team, "run")}</div></div>
       ${shake
         ? `<div class="pad shake" id="pad"><b>📳 흔들어!</b><span id="sh">휴대폰을 위아래로 힘껏!</span></div>`
-        : `<button class="pad" id="pad"><b>탭! 탭!</b><span>빠르게 연타하세요</span></button>`}</div>
+        : `<div class="pads"><button class="pad lr" id="padL"><b>👟</b><span>왼발</span></button><button class="pad lr" id="padR"><b>👟</b><span>오른발</span></button></div>
+           <p class="muted" id="lrh" style="text-align:center;margin:0">번갈아 눌러요!</p>`}</div>
     <div id="finw" style="display:none;flex-direction:column;align-items:center;gap:12px">
       <p class="big pxtext">골인!</p><div class="hero">${personHtml(pid, m.name, m.team, "cheer")}</div>
       <div class="card pxbox"><p class="msg" id="ft"></p><p class="muted" id="fr"></p></div></div>`);
@@ -224,7 +226,9 @@ function raceView() {
     $("pad")?.addEventListener("click", () => { if (!motionOn) enableMotion(); });   // 센서를 못 켰으면 흔들기 판을 눌러 켜기
   } else {
     stopMotion();
-    $("pad")?.addEventListener("pointerdown", (e) => { e.preventDefault(); step(); });
+    $("padL")?.addEventListener("pointerdown", (e) => { e.preventDefault(); stepLR("L"); });
+    $("padR")?.addEventListener("pointerdown", (e) => { e.preventDefault(); stepLR("R"); });
+    markLR();
   }
   stopFlush();
   flushTimer = setInterval(() => {
@@ -241,6 +245,26 @@ function raceView() {
   tickFn = raceUpdate;
   upd = raceUpdate;
   raceUpdate();
+}
+
+// 터치 달리기: 왼발·오른발을 번갈아 눌러야 한 걸음 (여러 손가락으로 한 버튼 두드리기 방지)
+// + 사람이 낼 수 없는 속도(1초에 15걸음 넘게)는 무시
+let lastSide = "", lastStepAt = 0;
+function markLR() {
+  $("padL")?.classList.toggle("next", lastSide !== "L");
+  $("padR")?.classList.toggle("next", lastSide !== "R");
+}
+function stepLR(side) {
+  const now = performance.now();
+  if (side === lastSide) {   // 같은 쪽 연타는 무효
+    const h = $("lrh"); if (h) { h.textContent = "⚠️ 반대쪽을 눌러요!"; h.style.color = "#E2574C"; }
+    return;
+  }
+  if (now - lastStepAt < 66) return;
+  lastSide = side; lastStepAt = now;
+  const h = $("lrh"); if (h && h.style.color) { h.textContent = "번갈아 눌러요!"; h.style.color = ""; }
+  step();
+  markLR();
 }
 
 // 한 걸음 (터치 한 번 또는 흔들기 한 번)

@@ -819,7 +819,7 @@ function survRevealView() {
     { label: "로비로 (중단)", cls: "ghost", on: () => db.update("", { state: { phase: "lobby" } }) },
     over ? { label: "🏆 우승자 발표", cls: "gold", on: finishSurvival }
       : { label: `다음 라운드 (ROUND ${n + 1})`, cls: "gold", on: next },
-    !over && alive.length > 1 && !rd.void ? { label: `여기서 끝내기 (${alive.length}명 공동 우승)`, cls: "ghost", on: finishSurvival } : null
+    !over && alive.length > 1 && !rd.void && !PRELIM ? { label: `여기서 끝내기 (${alive.length}명 공동 우승)`, cls: "ghost", on: finishSurvival } : null
   ]);
   return { update() { if (R_().cpu !== cpu) { viewKey = ""; render(); } } };
 }
