@@ -6,9 +6,10 @@ import {
   historyKey, historyEntry, computeOverall, RANK_PTS, titleHtml, computeSurvival, ROBOT, HAND_KEYS,
   VARIANT, ROLE_LABEL, TEAM_WORD, rolePtsText, SOLO, GAME_ORDER, GAME_SPARE, staffPodium, computeOverallSolo,
   TITLE_FULL, HIDE_COUNTS, SEC10_FIXED, GAME_SECTIONS, FINAL, PRELIM, GAME_NAMES, isRaceKey, raceDef, qualifiers
-} from "./common.js";
-import { ROOM_CODE } from "./firebase-config.js";
-import { sfx, isMuted, setMuted, bgm } from "./sound.js";
+} from "./common.js?v=2612111648";
+import { ROOM_CODE } from "./firebase-config.js?v=2612111648";
+import { APP_VERSION, reloadIfOutdated } from "./common.js?v=2612111648";
+import { sfx, isMuted, setMuted, bgm } from "./sound.js?v=2612111648";
 
 const $ = (q) => document.querySelector(q);
 const app = $("#app"), controls = $("#controls"), cdEl = $("#cd");
@@ -55,6 +56,8 @@ db.listen("race", (v) => {
   raceFrame = requestAnimationFrame(() => { raceFrame = 0; render(); updateRace(); checkEnd(); });
 });
 db.listen("game", (v) => { S.game = v || {}; if (S.state.phase === "game") { render(); view?.update?.(); } });
+// 진행 화면이 최신 버전임을 알려서, 예전 화면을 띄워 둔 휴대폰이 스스로 새로 고침하게
+db.get("meta/ver").then((v) => { if (APP_VERSION && !(v > APP_VERSION)) db.set("meta/ver", APP_VERSION); else reloadIfOutdated(v); });
 db.listen("played", (v) => { S.played = v || {}; if (S.state.phase === "lobby" && viewKey === "lobby") lobbyView(false); });
 db.listen("history", (v) => { S.history = v || {}; if (S.state.phase === "lobby" && viewKey === "lobby") lobbyView(false); if (S.state.phase === "overall") render(true); });
 db.listen("results", (v) => { S.results = v; if (S.state.phase === "result") render(true); });
@@ -106,6 +109,7 @@ function joinUrl() {
   if (ROOM !== ROOM_CODE) u.searchParams.set("room", ROOM);
   if (VARIANT !== "default") u.searchParams.set("v", VARIANT);
   if (MOCK) u.searchParams.set("mock", "");
+  if (APP_VERSION) u.searchParams.set("_", String(APP_VERSION));   // QR로 들어오면 항상 최신 화면
   return u.toString();
 }
 

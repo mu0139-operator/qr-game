@@ -5,9 +5,10 @@ import {
   beats, infoOf, personHtml, cupHtml, fmt, esc, store, computeOverall, titleHtml, HANDS, HAND_KEYS,
   ROLE_LABEL, TEAM_WORD, rolePtsText, SOLO, staffPodium, computeOverallSolo,
   TITLE_FULL, SEC10_FIXED, RANK_PTS, FINAL, PRELIM, qualifiers
-} from "./common.js";
+} from "./common.js?v=2612111648";
 const raceName = () => S.race.title || "100M 달리기";
-import { sfx } from "./sound.js";
+import { sfx } from "./sound.js?v=2612111648";
+import { reloadIfOutdated } from "./common.js?v=2612111648";
 
 const app = document.getElementById("app");
 let pid = store("pid");
@@ -21,6 +22,7 @@ db.listen("state", (v) => {
   if (S.state.phase !== "race") stopFlush();
   render();
 });
+db.listen("meta/ver", (v) => reloadIfOutdated(v));   // 진행 화면이 더 새 버전이면 자동 새로 고침
 db.listen("players", (v) => { S.players = v || {}; render(); });
 // 다른 사람들의 위치(race/pos)는 받지 않아요. 60명이 동시에 달려도 폰이 버벅이지 않게
 // 출발 정보(id·참가자 명단)와 골인 기록만 받아요.

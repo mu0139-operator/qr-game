@@ -1,7 +1,20 @@
 // 성실납세지원국 모바일 체육대회 — 공통 모듈
 // 데이터는 Firebase Realtime Database의 rooms/<방코드> 아래에 저장됩니다.
 // 주소 끝에 ?mock 을 붙이면 Firebase 없이 이 브라우저 안에서만 동작하는 테스트 모드가 됩니다.
-import { firebaseConfig, ROOM_CODE } from "./firebase-config.js";
+import { firebaseConfig, ROOM_CODE } from "./firebase-config.js?v=2612111648";
+// 배포할 때마다 tools/bump.py가 올려 주는 버전. 진행 화면이 새 버전이면 휴대폰이 알아서 새로 고침해요
+if (typeof window !== "undefined") window.__commonUrl = import.meta.url;   // 테스트에서 같은 모듈을 쓰려고
+export const APP_VERSION = 2612111648;
+// 옛 버전 화면이면 새 주소(?_=버전)로 다시 불러오기 (캐시 우회, 무한 반복 방지)
+export function reloadIfOutdated(latest) {
+  if (!latest || !(latest > APP_VERSION) || typeof location === "undefined") return;
+  const tried = sessionStorage.getItem("reloadFor");
+  if (tried === String(latest)) return;
+  sessionStorage.setItem("reloadFor", String(latest));
+  const u = new URL(location.href);
+  u.searchParams.set("_", String(latest));
+  location.replace(u.toString());
+}
 
 // ---------- 버전 설정 ----------
 // 주소에 ?v=beopin 을 붙이면 법인세과 버전(법인1~4팀 · 과장님)으로 바뀌어요. 없으면 성실납세지원국 버전.
