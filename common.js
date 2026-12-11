@@ -24,10 +24,23 @@ const VARIANTS = {
   // 송년회 버전: 모든 게임이 개인전. 10초·홀짝·컵은 예비 게임으로 뒤에
   party: {
     sub: "성실납세지원국", main: "송년회 이벤트 게임", room: "PARTY26", solo: true, bg: "assets/bg-party.jpg",
-    // 예선 4게임 점수로 4명을 뽑아 100M 달리기 결승 (터치 또는 흔들기)
-    sections: [{ title: "예선", keys: ["rps-boss", "rps-guk", "nunchi", "rpss"] }, { title: "결승 · 예선 상위 4명", keys: ["race", "race-shake"] }],
-    spare: ["sec10", "oddeven", "cup"],
-    final: { size: 4, tap: 300, shake: 100 },   // 결승은 길게: 터치 300번 / 흔들기 100번 = 100m
+    // 전체 연습 1회 → 예선 4경기(과별 달리기 3 + 전체 가위바위보) 1위 4명 → 100M 달리기 결승
+    sections: [
+      { title: "테스트 게임", keys: ["race-test"] },
+      { title: "예선", keys: ["race-h1", "race-h2", "race-h3", "rpss"] },
+      { title: "결승 · 예선 1위 4명", keys: ["race-final"] }
+    ],
+    prelim: ["race-h1", "race-h2", "race-h3", "rpss"],   // 결승 진출자를 뽑는 경기 (경기마다 1위)
+    final: { size: 4 },
+    rolesCompete: true,   // 청장님·국장님도 순위에 들어감 (부가가치세과 예선에 함께 달림)
+    races: {
+      "race-test":  { name: "100M 달리기 · 전체 연습", list: "100M 달리기 (전체)", goal: 100, test: true },
+      "race-h1":    { name: "예선 1경기 · 부가가치세과", list: "부가가치세과 (청장님·국장님 포함)", short: "부가", goal: 100, teams: ["bugas", "boss", "guk"] },
+      "race-h2":    { name: "예선 2경기 · 소득재산세과", list: "소득재산세과", short: "소득재산", goal: 100, teams: ["somok"] },
+      "race-h3":    { name: "예선 3경기 · 법인세과", list: "법인세과", short: "법인", goal: 100, teams: ["beopin"] },
+      "race-final": { name: "100M 달리기 결승", list: "100M 달리기 결승", goal: 300, final: true }
+    },
+    names: { rpss: { list: "전체 가위바위보", short: "가위바위보", icon: "✊" } },
     teams: {
       bugas:  { name: "부가가치세과", short: "부가", color: "#1FA38A" },
       somok:  { name: "소득재산세과", short: "소득재산", color: "#3D7DD8" },
@@ -70,10 +83,30 @@ export const TITLE_MAIN = CFG.main || "모바일 체육대회";
 export const SOLO = !!CFG.solo;          // true면 모든 게임을 개인전으로 집계·시상
 export const GAME_SECTIONS = CFG.sections || null;   // 제목이 붙은 게임 묶음 (예선 / 결승)
 export const GAME_ORDER = CFG.order || (CFG.sections ? CFG.sections.flatMap((s) => s.keys) : null);   // 게임 순서 (없으면 기본 순서)
-export const FINAL = CFG.final || null;   // 결승 설정이 있으면 100M 달리기는 예선 상위 N명만
-// 100M을 가려면 몇 번 눌러야(흔들어야) 하는지
-export const raceGoal = (mode) => (mode === "shake" ? FINAL?.shake || 60 : FINAL?.tap || RACE_M);
-export const raceTitle = (mode) => `100M 달리기${FINAL ? " 결승" : ""}${mode === "shake" ? " (흔들기)" : ""}`;
+export const FINAL = CFG.final || null;   // 결승 설정이 있으면 결승 달리기는 예선 1위들만
+export const PRELIM = CFG.prelim || null;
+export const GAME_NAMES = CFG.names || {};
+export const ROLES_COMPETE = !!CFG.rolesCompete;
+// 달리기 종류: name(제목) · goal(100M까지 누르는 횟수) · mode(tap/shake) · teams(참가 과, 없으면 전체) · test(점수 없음) · final(결승)
+export const isRaceKey = (k) => typeof k === "string" && k.startsWith("race");
+export function raceDef(key) {
+  if (CFG.races?.[key]) return { key, mode: "tap", ...CFG.races[key] };
+  if (key === "race-shake") return { key, name: "100M 달리기 (흔들기)", mode: "shake", goal: 60 };
+  return { key: "race", name: "100M 달리기", mode: "tap", goal: RACE_M };
+}
+// 결승 진출자: 예선 경기마다 1위 (이미 뽑힌 사람이면 그 경기의 다음 순위)
+export function qualifiers(history) {
+  const out = [], used = new Set();
+  (PRELIM || []).forEach((key) => {
+    const h = history?.[key];
+    const ppl = Object.entries(h?.people || {}).map(([pid, x]) => ({ pid, ...x })).sort((a, b) => a.r - b.r);
+    const pick = ppl.find((p) => !used.has(p.pid));
+    const tie = ppl.filter((p) => p.r === 1).length > 1;
+    if (pick) used.add(pick.pid);
+    out.push({ key, label: CFG.races?.[key]?.short || GAME_NAMES[key]?.short || key, played: !!h, pid: pick?.pid || null, name: pick?.n || "", team: pick?.t || "", r: pick?.r || null, tie });
+  });
+  return out;
+}
 export const GAME_SPARE = CFG.spare || [];     // 예비 게임
 if (CFG.main && typeof document !== "undefined") document.title = document.title.replace(/.*?모바일 체육대회/, TITLE_FULL);
 if (CFG.bg && typeof document !== "undefined") document.documentElement.style.setProperty("--bg-img", `url("${CFG.bg}")`);
@@ -421,13 +454,13 @@ export const historyEntry = (R) => ({
 });
 // 개인 순위 (직원만, 청장님·국장님 제외). 원래 순위의 동점을 그대로 살려 1·2·3위를 다시 매김
 export function staffPodium(R) {
-  const rows = (R?.ranking || []).filter((r) => TEAMS[r.team] && r.rank != null);
+  const rows = (R?.ranking || []).filter((r) => (TEAMS[r.team] || (ROLES_COMPETE && ROLES[r.team])) && r.rank != null);
   rows.forEach((r, i) => (r.prank = i > 0 && r.rank === rows[i - 1].rank ? rows[i - 1].prank : i + 1));
   return rows;
 }
 // 개인 종합 (송년회 버전): 게임마다 1위 3점 · 2위 2점 · 3위 1점
 export function computeOverallSolo(history, { prelimOnly = false } = {}) {
-  const games = Object.entries(history || {}).filter(([k]) => !prelimOnly || !k.startsWith("race"))
+  const games = Object.entries(history || {}).filter(([k]) => !prelimOnly || (PRELIM ? PRELIM.includes(k) : !k.startsWith("race")))
     .sort((a, b) => a[1].at - b[1].at);
   const map = {};
   games.forEach(([, g]) => Object.entries(g.people || {}).forEach(([pid, x]) => {

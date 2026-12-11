@@ -5,7 +5,7 @@ import {
   HANDS, beats, infoOf, personHtml, cupHtml, fmt, esc, computeResults, computeGameResults,
   historyKey, historyEntry, computeOverall, RANK_PTS, titleHtml, computeSurvival, ROBOT, HAND_KEYS,
   VARIANT, ROLE_LABEL, TEAM_WORD, rolePtsText, SOLO, GAME_ORDER, GAME_SPARE, staffPodium, computeOverallSolo,
-  TITLE_FULL, HIDE_COUNTS, SEC10_FIXED, GAME_SECTIONS, FINAL, raceGoal, raceTitle
+  TITLE_FULL, HIDE_COUNTS, SEC10_FIXED, GAME_SECTIONS, FINAL, PRELIM, GAME_NAMES, isRaceKey, raceDef, qualifiers
 } from "./common.js";
 import { ROOM_CODE } from "./firebase-config.js";
 import { sfx, isMuted, setMuted, bgm } from "./sound.js";
@@ -169,6 +169,12 @@ function lobbyView(fresh) {
   // 종합 점수 현황 (로비 상단)
   const ov = computeOverall(S.history);
   const sb = $("#scoreboard");
+  if (SOLO && PRELIM) {   // 결승 진출자 현황 (예선 경기마다 1위)
+    const q = qualifiers(S.history);
+    if (sb) sb.innerHTML = `<div class="order-title sub">결승 진출자</div>` + q.map((x, i) =>
+      `<div class="sb-row" style="--c:${(TEAMS[x.team] || ROLES[x.team])?.color || "#bbb"}"><span>${i + 1}. ${esc(x.label)}</span><b>${x.pid ? esc(x.name) + (x.tie ? " ⚠️" : "") : "-"}</b></div>`).join("");
+    return;
+  }
   if (SOLO) {   // 송년회: 개인 점수 TOP 5
     const os = computeOverallSolo(S.history, { prelimOnly: !!FINAL });
     if (sb) sb.innerHTML = os.people.length ? `<div class="order-title sub">${FINAL ? "예선 점수 TOP 5" : "개인 점수 TOP 5"}</div>` +
@@ -182,8 +188,8 @@ function lobbyView(fresh) {
 // 게임 순서 목록: 버전 설정(GAME_ORDER)이 있으면 그 순서, 예비 게임(GAME_SPARE)은 아래에 따로
 function gameOrder() {
   const all = [
-    { key: "race", icon: "🏃", name: FINAL ? "100M 달리기 (터치)" : "100M 달리기", run: () => startRace("tap") },
-    { key: "race-shake", icon: "📳", name: "100M 달리기 (흔들기)", run: () => startRace("shake") },
+    { key: "race", icon: "🏃", name: "100M 달리기", run: () => startRace("race") },
+    { key: "race-shake", icon: "📳", name: "100M 달리기 (흔들기)", run: () => startRace("race-shake") },
     ...ROLE_KEYS.map((k, i) => ({ key: historyKey("rps", k), icon: i ? "✋" : "✊", name: `${ROLES[k].name}을 이겨라`, run: () => startGame("rps", k) })),
     { key: "oddeven", icon: "⚪", name: "홀짝 맞히기", run: () => startGame("oddeven") },
     { key: "cup", icon: "🥤", name: "컵 아래 숨기기", run: () => startGame("cup") },
@@ -191,7 +197,13 @@ function gameOrder() {
     { key: "sec10", icon: "⏱️", name: "10초 맞히기", run: () => startGame("sec10") },
     { key: "rpss", icon: "🤖", name: "가위바위보 서바이벌", solo: !SOLO, run: () => startGame("rpss") }
   ];
-  const pick = (keys) => keys.map((k) => all.find((g) => g.key === k)).filter(Boolean);
+  const pick = (keys) => keys.map((k) => {
+    const d = isRaceKey(k) && raceDef(k);
+    const g = all.find((x) => x.key === k) || (d && { key: k, run: () => startRace(k) });
+    if (!g) return null;
+    const nm = GAME_NAMES[k];
+    return { ...g, icon: nm?.icon || (d ? (d.mode === "shake" ? "📳" : d.final ? "🏆" : "🏃") : g.icon), name: nm?.list || d?.list || g.name, solo: nm ? false : g.solo };
+  }).filter(Boolean);
   const main = GAME_SECTIONS ? GAME_SECTIONS.flatMap((sec) => pick(sec.keys).map((g) => ({ ...g, sec: sec.title })))
     : GAME_ORDER ? pick(GAME_ORDER) : all.filter((g) => g.key !== "race-shake");
   const spare = pick(GAME_SPARE).map((g) => ({ ...g, spare: true }));
@@ -206,7 +218,7 @@ function lobbyControls(ps) {
       resetArmed = false;
       db.update("", { players: null, race: null, game: null, results: null, history: null, played: null, state: { phase: "lobby" } });
     } },
-    { label: FINAL ? `🏁 예선 결과 · 결승 진출자 발표 (${Object.keys(S.history || {}).filter((k) => !k.startsWith("race")).length}게임)` : `🏆 종합 결과 발표 (${Object.keys(S.history || {}).length}게임)`, cls: "red", disabled: !Object.keys(S.history || {}).length, on: () => db.update("", { state: { phase: "overall", id: String(Date.now()) } }) }
+    { label: FINAL ? `🏁 예선 결과 · 결승 진출자 발표 (${Object.keys(S.history || {}).filter((k) => (PRELIM || []).includes(k)).length}경기)` : `🏆 종합 결과 발표 (${Object.keys(S.history || {}).length}게임)`, cls: "red", disabled: !Object.keys(S.history || {}).length, on: () => db.update("", { state: { phase: "overall", id: String(Date.now()) } }) }
   ];
 }
 
@@ -217,44 +229,52 @@ const xOf = (m) => START_PCT + (Math.min(m, goalNow()) / goalNow()) * (FINISH_PC
 // 골인한 사람은 결승선 뒤 공간에 3줄로 비켜서기 (겹치지 않게)
 const finX = (rank) => FINISH_PCT + 4 + ((rank - 1) % 3) * 4;
 
-async function startRace(mode = "tap", picked = null) {
-  if (FINAL && !picked) { openFinalPick(mode); return; }   // 결승: 먼저 출전 선수 고르기
-  const roster = picked || plist().map((p) => p.pid);
+async function startRace(key = "race", picked = null) {
+  const d = raceDef(key);
+  if (d.final && FINAL && !picked) { openFinalPick(key); return; }   // 결승: 먼저 출전 선수 고르기
+  const roster = picked || plist().filter((p) => !d.teams || d.teams.includes(p.team)).map((p) => p.pid);
   if (!roster.length) return;
   const id = String(Date.now());
-  const startAt = db.now() + (mode === "shake" ? 6000 : 4000);   // 흔들기는 센서 켤 시간을 조금 더
+  const startAt = db.now() + (d.mode === "shake" ? 6000 : 4000);   // 흔들기는 센서 켤 시간을 조금 더
+  const kind = d.final ? "final" : d.test ? "test" : d.teams ? "heat" : "all";
   finalPick = null;
-  await db.update("", { race: { id, roster, mode, goal: raceGoal(mode) }, results: null, state: { phase: "race", id, startAt } });
+  await db.update("", { race: { id, roster, key: d.key, mode: d.mode, goal: d.goal, title: d.name, kind }, results: null, state: { phase: "race", id, startAt } });
 }
 
 // ---------- 결승 출전 선수 고르기 (예선 점수 순, 상위 N명 미리 선택) ----------
 let finalPick = null;
-function openFinalPick(mode) {
-  const os = computeOverallSolo(S.history, { prelimOnly: true });
-  const staffRank = os.people.filter((p) => S.players[p.pid] && TEAMS[S.players[p.pid].team]);
-  const sel = new Set(staffRank.slice(0, FINAL.size).map((p) => p.pid));
-  finalPick = { mode, sel };
+function openFinalPick(key) {
+  let sel;
+  if (PRELIM) sel = new Set(qualifiers(S.history).map((q) => q.pid).filter((p) => p && S.players[p]));
+  else {
+    const os = computeOverallSolo(S.history, { prelimOnly: true });
+    sel = new Set(os.people.filter((p) => S.players[p.pid] && TEAMS[S.players[p.pid].team]).slice(0, FINAL.size).map((p) => p.pid));
+  }
+  finalPick = { key, sel };
   viewKey = "";
   render(true);
 }
 function finalPickView() {
   const os = computeOverallSolo(S.history, { prelimOnly: true });
   const pts = Object.fromEntries(os.people.map((p) => [p.pid, p]));
-  const ps = plist().filter((p) => TEAMS[p.team]).sort((a, b) => (pts[b.pid]?.total || 0) - (pts[a.pid]?.total || 0) || (pts[b.pid]?.wins || 0) - (pts[a.pid]?.wins || 0));
-  const { mode, sel } = finalPick;
+  const q = PRELIM ? qualifiers(S.history) : [];
+  const qOf = Object.fromEntries(q.filter((x) => x.pid).map((x) => [x.pid, x]));
+  const { key, sel } = finalPick;
+  const d = raceDef(key);
+  const ps = plist().filter((p) => TEAMS[p.team] || ROLES[p.team]).sort((a, b) => (qOf[b.pid] ? 1 : 0) - (qOf[a.pid] ? 1 : 0)
+    || (pts[b.pid]?.total || 0) - (pts[a.pid]?.total || 0) || (pts[b.pid]?.wins || 0) - (pts[a.pid]?.wins || 0));
   const n = sel.size;
-  // 경계(N등) 동점자 알림
-  const k = FINAL.size, a = pts[ps[k - 1]?.pid], b = pts[ps[k]?.pid];
-  const tie = a && b && a.total === b.total && a.wins === b.wins;
+  const tie = q.some((x) => x.tie), missing = q.filter((x) => !x.played).map((x) => x.label);
+  const k = FINAL.size;
   app.innerHTML = `<div class="result team-result finalpick">
-    <span class="kicker">${mode === "shake" ? "📳" : "🏃"} ${esc(raceTitle(mode))}</span>
+    <span class="kicker">🏆 ${esc(d.name)}</span>
     <div class="headline pxtext">결승 진출자 ${n}명</div>
-    <p class="pxbox fp-help">${tie ? `⚠️ ${k}등 자리에 동점자가 있어요 (${a.total}점). 진출자를 직접 골라 주세요 · ` : ""}예선 점수 순서예요. 이름을 눌러 넣거나 뺄 수 있어요</p>
-    <div class="fp-grid">${ps.map((p, i) => {
-      const r = pts[p.pid];
+    <p class="pxbox fp-help">${missing.length ? `⚠️ 아직 안 한 예선: ${esc(missing.join(", "))} · ` : ""}${tie ? "⚠️ 1위 동점인 예선이 있어요. 진출자를 직접 확인해 주세요 · " : ""}${PRELIM ? `예선 경기마다 1위가 미리 골라져 있어요 (${k}명)` : "예선 점수 순서예요"}. 이름을 눌러 넣거나 뺄 수 있어요</p>
+    <div class="fp-grid">${ps.map((p) => {
+      const r = pts[p.pid], qq = qOf[p.pid];
       return `<button class="fp ${sel.has(p.pid) ? "on" : ""}" data-pid="${esc(p.pid)}">
-        <span class="fp-rk">${r ? `${r.rank}위` : "-"}</span>${personHtml(p.pid, p.name, p.team, sel.has(p.pid) ? "cheer" : "idle")}
-        <span class="fp-pt">${r ? `${r.total}점` : "0점"}</span></button>`;
+        <span class="fp-rk">${qq ? `${esc(qq.label)} 1위` : r ? `${r.total}점` : "-"}</span>${personHtml(p.pid, p.name, p.team, sel.has(p.pid) ? "cheer" : "idle")}
+        <span class="fp-pt">${qq?.r > 1 ? `(${qq.r}위 · 중복 대신)` : ""}</span></button>`;
     }).join("") || `<p class="pxbox fp-help">입장한 직원이 없어요</p>`}</div>
   </div>`;
   app.querySelectorAll(".fp").forEach((b) => (b.onclick = () => {
@@ -265,7 +285,7 @@ function finalPickView() {
   }));
   setControls([
     { label: "취소", cls: "ghost", on: () => { finalPick = null; viewKey = ""; render(true); } },
-    { label: `${mode === "shake" ? "📳" : "🏃"} 결승 출발 (${n}명)`, cls: "gold", disabled: !n, on: () => startRace(mode, [...sel]) }
+    { label: `🏃 결승 출발 (${n}명)`, cls: "gold", disabled: !n, on: () => startRace(key, [...sel]) }
   ]);
 }
 
@@ -281,7 +301,7 @@ function raceView() {
   const n = Math.max(roster.length, 1);
   finCount = Object.keys(S.race.finish || {}).length;
   app.innerHTML = `<div class="race">
-    <div class="race-top"><h1>${S.race.mode === "shake" ? "📳" : "🏃"} ${esc(raceTitle(S.race.mode))}</h1><span class="sp"></span>
+    <div class="race-top"><h1>${S.race.mode === "shake" ? "📳" : S.race.kind === "final" ? "🏆" : "🏃"} ${esc(S.race.title || "100M 달리기")}</h1><span class="sp"></span>
       <span class="done" id="done"></span><span class="clock" id="clk">0.00</span></div>
     <div class="track" id="track" style="--s:${START_PCT}%;--f:${FINISH_PCT}%">
       <div class="finzone"></div><div class="startline"></div><div class="finishline"></div>
@@ -374,10 +394,10 @@ async function endRace() {
   if (S.state.phase !== "race") return;
   const fin = S.race.finish || {};
   const endMs = Math.max(db.now() - S.state.startAt, ...Object.values(fin), 0);
-  const mode = S.race.mode || "tap";
-  const results = { ...computeResults(S.race.roster || [], S.players, fin, endMs), mode, title: raceTitle(mode) };
-  const hk = historyKey("race", mode);
-  await db.update("", { results, [`history/${hk}`]: historyEntry(results), [`played/${hk}`]: true, state: { phase: "result", id: S.state.id } });
+  const d = raceDef(S.race.key || "race");
+  const results = { ...computeResults(S.race.roster || [], S.players, fin, endMs), mode: d.mode, key: d.key, title: S.race.title || d.name, raceKind: S.race.kind || "all" };
+  const hk = d.key;
+  await db.update("", { results, ...(d.test ? {} : { [`history/${hk}`]: historyEntry(results) }), [`played/${hk}`]: true, state: { phase: "result", id: S.state.id } });
 }
 
 // ---------- 라운드형 게임 공통 ----------
@@ -867,7 +887,7 @@ function resultView() {
   celebrate();
   setControls([
     { label: "로비로", cls: "ghost", on: () => db.update("", { state: { phase: "lobby" } }) },
-    { label: "🔁 다시 달리기", on: () => startRace(R.mode || "tap") }
+    { label: "🔁 다시 달리기", on: () => startRace(R.key || "race") }
   ]);
 }
 
@@ -898,14 +918,14 @@ function podiumResultView(R) {
   const icon = race ? (R.mode === "shake" ? "📳" : "🏃") : GAMES[R.game]?.icon || "";
   app.innerHTML = `<div class="result team-result">
     <span class="kicker">${icon} ${esc(race ? R.title || "100M 달리기" : R.title || "")} 결과 · 개인전</span>
-    <div class="headline pxtext">${race && FINAL ? "🏆 우승" : "1위"} ${esc(head || "-")}</div>
+    <div class="headline pxtext">${race && R.raceKind === "final" ? "🏆 우승" : race && R.raceKind === "heat" && PRELIM ? "결승 진출" : "1위"} ${esc(head || "-")}</div>
     ${personPodium(groups, scoreOf)}
     ${rest.length ? `<div class="rest-strip">${rest.map((r) => `<span><b>${r.prank}위</b> ${esc(r.name)} <i>${esc(scoreOf(r))}</i></span>`).join("")}</div>` : ""}
   </div>`;
   celebrate();
   setControls([
     { label: "로비로", cls: "ghost", on: () => db.update("", { state: { phase: "lobby" } }) },
-    { label: "🔁 다시 하기", on: () => (race ? startRace(R.mode || "tap") : startGame(R.game, R.mode)) }
+    { label: "🔁 다시 하기", on: () => (race ? startRace(R.key || "race") : startGame(R.game, R.mode)) }
   ]);
 }
 
@@ -917,17 +937,24 @@ function overallSoloView() {
   const firsts = (groups[1] || []).map((r) => r.name);
   const head = firsts.length > 3 ? `${firsts.slice(0, 3).join(", ")} 외 ${firsts.length - 3}명` : firsts.join(", ");
   // 결승 버전: 예선 상위 N명 (경계 동점자까지 포함)
-  const cut = FINAL ? rows[Math.min(FINAL.size, rows.length) - 1]?.rank : 0;
-  const finalists = FINAL ? rows.filter((r) => r.rank <= cut) : [];
+  const q = PRELIM ? qualifiers(S.history) : [];
+  const cut = FINAL && !PRELIM ? rows[Math.min(FINAL.size, rows.length) - 1]?.rank : 0;
+  const finalists = PRELIM ? q.filter((x) => x.pid).map((x) => ({ ...x, rank: 0 })) : FINAL ? rows.filter((r) => r.rank <= cut) : [];
+  const isFin = (r) => (PRELIM ? !!q.find((x) => x.pid === r.pid) : FINAL && r.rank <= cut);
+  const finalCards = `<div class="finalists">${q.map((x, i) => `<div class="fl-card pxbox">
+      <div class="fl-src">예선 ${i + 1} · ${esc(x.label)}${x.r > 1 ? ` <span class="muted">(${x.r}위)</span>` : ""}</div>
+      <div class="fl-person">${x.pid ? personHtml(x.pid, x.name, x.team || S.players[x.pid]?.team || "", "cheer") : `<div class="fl-none">?</div>`}</div>
+      <div class="fl-name">${x.pid ? esc(x.name) : "아직 경기 전"}</div></div>`).join("")}</div>`;
+  const scoreBody = `<div class="ov-body">
+      ${personPodium(groups, (r) => `${r.total}점 · 1위 ${r.wins}회`)}
+      <div class="tbl ov-tbl"><h3>${FINAL ? "예선" : "개인 종합"} TOP 10 (게임마다 1위 ${RANK_PTS[1]} · 2위 ${RANK_PTS[2]} · 3위 ${RANK_PTS[3]}점)</h3>
+        ${rows.slice(0, 10).map((r) => `<div class="r ${isFin(r) ? "fin" : ""}" style="grid-template-columns:3.4em 1fr 4.6em 5.6em"><span>${r.rank}위</span><span>${esc(r.name)} <span class="muted">${esc(TEAMS[r.team]?.short || "")}</span></span><b>${r.total}점</b><span class="muted">1위 ${r.wins}회</span></div>`).join("") || `<div class="r"><span>아직 기록이 없어요</span></div>`}
+        <div class="muted" style="margin-top:8px">${os.games.length}개 게임 집계: ${esc(os.games.map((g) => g.title).join(" · "))}</div>
+      </div></div>`;
   app.innerHTML = `<div class="result team-result overall">
     <span class="kicker">🎁 ${esc(TITLE_FULL)} ${FINAL ? "예선 결과" : "종합 결과 · 개인"}</span>
     <div class="headline pxtext">${FINAL ? `결승 진출 ${esc(finalists.map((r) => r.name).join(", ") || "-")}` : `종합 1위 ${esc(head || "-")}`}</div>
-    <div class="ov-body">
-      ${personPodium(groups, (r) => `${r.total}점 · 1위 ${r.wins}회`)}
-      <div class="tbl ov-tbl"><h3>${FINAL ? "예선" : "개인 종합"} TOP 10 (게임마다 1위 ${RANK_PTS[1]} · 2위 ${RANK_PTS[2]} · 3위 ${RANK_PTS[3]}점)</h3>
-        ${rows.slice(0, 10).map((r) => `<div class="r ${FINAL && r.rank <= cut ? "fin" : ""}" style="grid-template-columns:3.4em 1fr 4.6em 5.6em"><span>${r.rank}위</span><span>${esc(r.name)} <span class="muted">${esc(TEAMS[r.team]?.short || "")}</span></span><b>${r.total}점</b><span class="muted">1위 ${r.wins}회</span></div>`).join("") || `<div class="r"><span>아직 기록이 없어요</span></div>`}
-        <div class="muted" style="margin-top:8px">${os.games.length}개 게임 집계: ${esc(os.games.map((g) => g.title).join(" · "))}</div>
-      </div></div>
+    ${PRELIM ? finalCards : scoreBody}
   </div>`;
   sfx.drumroll(1.6);
   setTimeout(() => { sfx.fanfare(); startFireworks(14000); }, 1650);

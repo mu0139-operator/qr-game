@@ -4,8 +4,9 @@ import {
   GAMES, NUNCHI_QS, NUNCHI_PTS, SEC10, gameTitle, answerersOf, optionsOf, scoreChoice, sec10RoundPts,
   beats, infoOf, personHtml, cupHtml, fmt, esc, store, computeOverall, titleHtml, HANDS, HAND_KEYS,
   ROLE_LABEL, TEAM_WORD, rolePtsText, SOLO, staffPodium, computeOverallSolo,
-  TITLE_FULL, SEC10_FIXED, RANK_PTS, FINAL, raceTitle
+  TITLE_FULL, SEC10_FIXED, RANK_PTS, FINAL, PRELIM, qualifiers
 } from "./common.js";
+const raceName = () => S.race.title || "100M 달리기";
 import { sfx } from "./sound.js";
 
 const app = document.getElementById("app");
@@ -27,6 +28,8 @@ db.listen("race/id", (v) => { S.race = { ...S.race, id: v }; render(); });
 db.listen("race/roster", (v) => { S.race = { ...S.race, roster: v || [] }; render(); });
 db.listen("race/finish", (v) => { S.race = { ...S.race, finish: v || {} }; render(); });
 db.listen("race/mode", (v) => { S.race = { ...S.race, mode: v || "tap" }; render(); });
+db.listen("race/title", (v) => { S.race = { ...S.race, title: v || "" }; render(); });
+db.listen("race/kind", (v) => { S.race = { ...S.race, kind: v || "all" }; render(); });
 db.listen("race/goal", (v) => { S.race = { ...S.race, goal: v || RACE_M }; upd?.(); });
 db.listen("game", (v) => { S.game = v || {}; render(); });
 db.listen("results", (v) => { S.results = v; render(); });
@@ -69,8 +72,8 @@ function render() {
   clearResultSound();
   if (key === "join") joinView();
   else if (key.startsWith("race:")) raceView();
-  else if (key === "watch") shell(FINAL
-    ? `<p class="big pxtext" style="font-size:40px">📣 결승전!</p><div class="card pxbox"><p class="msg">${esc(raceTitle(S.race.mode))}</p><p class="muted">예선을 통과한 선수들이 달리고 있어요.<br>큰 화면을 보며 힘껏 응원해 주세요!</p></div><div class="hero">${personHtml(pid, m.name, m.team, "cheer")}</div>`
+  else if (key === "watch") shell(S.race.kind === "final" || S.race.kind === "heat"
+    ? `<p class="big pxtext" style="font-size:40px">📣 ${S.race.kind === "final" ? "결승전!" : "응원 타임!"}</p><div class="card pxbox"><p class="msg">${esc(raceName())}</p><p class="muted">${S.race.kind === "final" ? "예선을 통과한 선수들이 달리고 있어요." : "이번 경기는 다른 과 차례예요."}<br>큰 화면을 보며 힘껏 응원해 주세요!</p></div><div class="hero">${personHtml(pid, m.name, m.team, "cheer")}</div>`
     : `<div class="card pxbox"><p class="msg">경기가 진행 중이에요</p><p class="muted">이번 경기는 관전하고, 다음 경기부터 함께해요!</p></div>`);
   else if (key === "wait") shell(`<div class="card pxbox"><p class="msg">불러오는 중…</p></div>`);
   else if (key.startsWith("game:")) gameView();
@@ -200,12 +203,12 @@ function raceView() {
   const shake = S.race.mode === "shake";
   const needPerm = shake && typeof DeviceMotionEvent !== "undefined" && typeof DeviceMotionEvent.requestPermission === "function";
   shell(`<div id="cdw" style="display:none;flex-direction:column;align-items:center;gap:10px">
-      <p class="msg pxtext">${shake ? "📳" : "🏃"} ${esc(raceTitle(S.race.mode))}</p>
+      <p class="msg pxtext">${shake ? "📳" : "🏃"} ${esc(raceName())}</p>
       <p class="big pxtext" id="cdn" style="font-size:120px">3</p>
       <div class="card pxbox" id="mw">${shake
         ? `<p class="msg">출발하면 휴대폰을 힘껏 흔들어요!</p><p class="muted">한 번 흔들 때마다 앞으로 달려요 · 휴대폰을 꽉 쥐세요!</p>
            ${needPerm ? `<button class="btn gold" id="perm" style="margin-top:10px">📳 흔들기 센서 켜기</button>` : ""}`
-        : `<p class="msg">출발하면 화면을 빠르게 연타!</p><p class="muted">${goal() > RACE_M ? `결승은 ${goal()}번을 눌러야 100m예요. 끝까지 힘내요!` : "한 번 누를 때마다 1m씩 달려요"}</p>`}</div></div>
+        : `<p class="msg">출발하면 화면을 빠르게 연타!</p><p class="muted">${goal() > RACE_M ? `${goal()}번을 눌러야 100m예요. 끝까지 힘내요!` : "한 번 누를 때마다 1m씩 달려요"}</p>`}</div></div>
     <div id="runw" style="display:none;width:100%;flex:1;flex-direction:column;gap:12px">
       <div class="meter pxtext" id="mt">0m</div>
       <div class="mini"><span class="fl"></span><div class="me" id="me">${personHtml(pid, m.name, m.team, "run")}</div></div>
@@ -562,7 +565,7 @@ function podiumResultView(R) {
     <div class="card pxbox"><p class="muted" style="margin:0">${esc(race ? R.title || "100M 달리기" : R.title || "")} 결과 · 개인전</p>
       ${topLines(rows, scoreOf)}</div>
     <div class="hero">${personHtml(pid, m?.name || "", m?.team || "", won ? "cheer" : "idle")}</div>
-    ${TEAMS[m?.team] ? `<div class="card pxbox"><p class="msg">${myLine}</p></div>` : ""}`);
+    ${TEAMS[m?.team] || mine ? `<div class="card pxbox"><p class="msg">${myLine}</p></div>` : ""}`);
   resultSoundTimer = setTimeout(() => (won ? sfx.fanfare() : sfx.goal()), 300);
 }
 
@@ -599,6 +602,16 @@ function overallView() {
 // 송년회 개인 종합
 function overallSoloView() {
   const m = me();
+  if (PRELIM) {   // 송년회: 예선 결과 = 결승 진출자 발표
+    const q = qualifiers(S.history);
+    const inFinal = q.some((x) => x.pid === pid);
+    shell(`<p class="big pxtext" style="font-size:36px">🏁 결승 진출자</p>
+      <div class="card pxbox">${q.map((x, i) => `<p class="msg team-row ${x.pid === pid ? "mine" : ""}" style="--c:#E9B92F">예선 ${i + 1} · ${esc(x.label)} <b>${x.pid ? esc(x.name) : "-"}</b></p>`).join("")}</div>
+      <div class="hero">${personHtml(pid, m?.name || "", m?.team || "", inFinal ? "cheer" : "idle")}</div>
+      <div class="card pxbox"><p class="msg">${inFinal ? "🎉 결승 진출! 결승전에서 힘껏 달려요" : "결승전을 힘껏 응원해 주세요!"}</p></div>`);
+    resultSoundTimer = setTimeout(() => (inFinal ? sfx.fanfare() : sfx.goal()), 1700);
+    return;
+  }
   const os = computeOverallSolo(S.history);
   const rows = os.people.map((p) => ({ ...p, prank: p.rank }));
   const mine = rows.find((r) => r.pid === pid);
