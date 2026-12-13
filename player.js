@@ -9,10 +9,10 @@ import {
   MOLE, MOLE_PTS, moleSchedule, MOLE_SVG, GOLD_SVG, BOMB_SVG,
   BALLOON, balloonScore, BALLOON_SVG, TUG, TUG_SIDES
 , GENDER, setGenders
-} from "./common.js?v=2612131906";
+} from "./common.js?v=2612131923";
 const raceName = () => S.race.title || "100M 달리기";
-import { sfx } from "./sound.js?v=2612131906";
-import { reloadIfOutdated } from "./common.js?v=2612131906";
+import { sfx } from "./sound.js?v=2612131923";
+import { reloadIfOutdated } from "./common.js?v=2612131923";
 
 const app = document.getElementById("app");
 let pid = store("pid");
@@ -56,6 +56,7 @@ const clearResultSound = () => {
 };
 
 function render() {
+  if (!["lobby", "race", "game", "result", "overall"].includes(S.state.phase)) S.state = { ...S.state, phase: "lobby" };
   const st = S.state, ph = st.phase;
   const m = me();
   const inRace = (S.race.roster || []).includes(pid) && S.race.id === st.id;

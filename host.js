@@ -9,10 +9,10 @@ import {
   MOLE, MOLE_PTS, moleSchedule, moleResults, MOLE_SVG, GOLD_SVG, BOMB_SVG,
   BALLOON, balloonScore, balloonResults, BALLOON_SVG, TUG, TUG_SIDES, tugPos
 , GENDER, setGenders
-} from "./common.js?v=2612131906";
-import { ROOM_CODE } from "./firebase-config.js?v=2612131906";
-import { APP_VERSION, reloadIfOutdated } from "./common.js?v=2612131906";
-import { sfx, isMuted, setMuted, bgm } from "./sound.js?v=2612131906";
+} from "./common.js?v=2612131923";
+import { ROOM_CODE } from "./firebase-config.js?v=2612131923";
+import { APP_VERSION, reloadIfOutdated } from "./common.js?v=2612131923";
+import { sfx, isMuted, setMuted, bgm } from "./sound.js?v=2612131923";
 
 const $ = (q) => document.querySelector(q);
 const app = $("#app"), controls = $("#controls"), cdEl = $("#cd");
@@ -88,6 +88,8 @@ function setControls(btns) {
 }
 
 function render(force = false) {
+  // 모르는 단계(다른 프로그램이 남긴 값 등)면 로비로 보여 줘서 빈 화면이 되지 않게
+  if (!["lobby", "race", "game", "result", "overall"].includes(S.state.phase)) S.state = { ...S.state, phase: "lobby" };
   const st = S.state, ph = st.phase;
   const key = ph === "race" ? `race:${st.id}:${S.race.id}:${(S.race.roster || []).length}`
     : ph === "game" ? `game:${st.id}:${S.game.id === st.id}:${st.round}:${st.step}` : ph;
