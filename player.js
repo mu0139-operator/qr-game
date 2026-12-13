@@ -8,10 +8,11 @@ import {
 ,
   MOLE, MOLE_PTS, moleSchedule, MOLE_SVG, GOLD_SVG, BOMB_SVG,
   BALLOON, balloonScore, BALLOON_SVG, TUG, TUG_SIDES
-} from "./common.js?v=2612131903";
+, GENDER, setGenders
+} from "./common.js?v=2612131905";
 const raceName = () => S.race.title || "100M 달리기";
-import { sfx } from "./sound.js?v=2612131903";
-import { reloadIfOutdated } from "./common.js?v=2612131903";
+import { sfx } from "./sound.js?v=2612131905";
+import { reloadIfOutdated } from "./common.js?v=2612131905";
 
 const app = document.getElementById("app");
 let pid = store("pid");
@@ -27,7 +28,7 @@ db.listen("state", (v) => {
 });
 db.listen("meta/ver", (v) => reloadIfOutdated(v));
 db.listen("tug/pos", (v) => { S.tugPos = v || 0; });   // 줄다리기 밧줄 위치 (진행 화면이 0.25초마다 알려 줘요)   // 진행 화면이 더 새 버전이면 자동 새로 고침
-db.listen("players", (v) => { S.players = v || {}; render(); });
+db.listen("players", (v) => { S.players = v || {}; setGenders(S.players); render(); });
 // 다른 사람들의 위치(race/pos)는 받지 않아요. 60명이 동시에 달려도 폰이 버벅이지 않게
 // 출발 정보(id·참가자 명단)와 골인 기록만 받아요.
 db.listen("race/id", (v) => { S.race = { ...S.race, id: v }; render(); });
@@ -96,11 +97,14 @@ function joinView() {
   const cur = me() || {};
   const onlyTeam = TEAM_KEYS.length === 1 && !ROLE_KEYS.length ? TEAM_KEYS[0] : "";   // 고를 게 하나뿐이면 소속 선택 생략
   let team = cur.team || onlyTeam;
+  let gender = cur.g || "";
   shell(`<div class="titlebox">${titleHtml()}</div>
     <div class="card pxbox">
       <div class="preview" id="pv"></div>
       <div class="field"><label for="nm">이름</label>
         <input id="nm" maxlength="8" placeholder="예) 홍길동" value="${esc(cur.name || "")}" autocomplete="off"></div>
+      ${GENDER ? `<div class="field" style="margin-top:12px"><label>캐릭터</label>
+        <div class="teams"><button class="team-btn gd" data-g="m" style="--c:#3D7DD8">🙋‍♂️ 남자</button><button class="team-btn gd" data-g="f" style="--c:#E2574C">🙋‍♀️ 여자</button></div></div>` : ""}
       ${onlyTeam ? "" : `<div class="field" style="margin-top:12px"><label>소속 ${TEAM_WORD}</label>
         <div class="teams">${TEAM_KEYS.map((k) => `<button class="team-btn" data-k="${k}" style="--c:${TEAMS[k].color}">${TEAMS[k].name}</button>`).join("")}</div></div>`}
       ${ROLE_KEYS.length ? `<div class="field" style="margin-top:12px"><label>특별 역할 <span class="muted" style="font-size:12px">(해당하시는 분만)</span></label>
@@ -110,10 +114,13 @@ function joinView() {
     </div>`, false);
   const nm = $("nm"), pv = $("pv");
   const paint = () => {
-    document.querySelectorAll(".team-btn").forEach((b) => b.classList.toggle("on", b.dataset.k === team));
+    document.querySelectorAll(".team-btn[data-k]").forEach((b) => b.classList.toggle("on", b.dataset.k === team));
+    document.querySelectorAll(".team-btn.gd").forEach((b) => b.classList.toggle("on", b.dataset.g === gender));
+    setGenders({ [pid]: { g: gender } });
     pv.innerHTML = personHtml(pid, nm.value.trim() || "이름", team || "", "idle");
   };
-  document.querySelectorAll(".team-btn").forEach((b) => (b.onclick = () => { team = b.dataset.k; sfx.click(); paint(); }));
+  document.querySelectorAll(".team-btn[data-k]").forEach((b) => (b.onclick = () => { team = b.dataset.k; sfx.click(); paint(); }));
+  document.querySelectorAll(".team-btn.gd").forEach((b) => (b.onclick = () => { gender = b.dataset.g; sfx.click(); paint(); }));
   nm.oninput = paint;
   paint();
   $("go").onclick = async () => {
@@ -121,8 +128,9 @@ function joinView() {
     const err = $("err");
     if (!name) return (err.textContent = "이름을 입력해 주세요");
     if (!team) return (err.textContent = `소속 ${TEAM_WORD}을 골라 주세요`);
+    if (GENDER && !gender) return (err.textContent = "남자·여자 캐릭터를 골라 주세요");
     const taken = ROLES[team] && Object.entries(S.players || {}).some(([id, p]) => id !== pid && p.team === team);
-    if (taken) return (err.textContent = `${ROLES[team].name}은 이미 입장해 계세요`); err.textContent = ""; sfx.join(); await db.set(`players/${pid}`, { name, team, joinedAt: cur.joinedAt || db.now() });
+    if (taken) return (err.textContent = `${ROLES[team].name}은 이미 입장해 계세요`); err.textContent = ""; sfx.join(); await db.set(`players/${pid}`, { name, team, ...(GENDER ? { g: gender } : {}), joinedAt: cur.joinedAt || db.now() });
     editing = false;
     viewKey = "";
     render();
