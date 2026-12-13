@@ -1,10 +1,10 @@
 // 성실납세지원국 모바일 체육대회 — 공통 모듈
 // 데이터는 Firebase Realtime Database의 rooms/<방코드> 아래에 저장됩니다.
 // 주소 끝에 ?mock 을 붙이면 Firebase 없이 이 브라우저 안에서만 동작하는 테스트 모드가 됩니다.
-import { firebaseConfig, ROOM_CODE } from "./firebase-config.js?v=2612131818";
+import { firebaseConfig, ROOM_CODE } from "./firebase-config.js?v=2612131856";
 // 배포할 때마다 tools/bump.py가 올려 주는 버전. 진행 화면이 새 버전이면 휴대폰이 알아서 새로 고침해요
 if (typeof window !== "undefined") window.__commonUrl = import.meta.url;   // 테스트에서 같은 모듈을 쓰려고
-export const APP_VERSION = 2612131818;
+export const APP_VERSION = 2612131856;
 // 옛 버전 화면이면 새 주소(?_=버전)로 다시 불러오기 (캐시 우회, 무한 반복 방지)
 export function reloadIfOutdated(latest) {
   if (!latest || !(latest > APP_VERSION) || typeof location === "undefined") return;
@@ -78,7 +78,9 @@ const VARIANTS = {
     hideCounts: true,
     order: ["race", "mole", "balloon", "tug", "rpss"],
     teams: { boa: { name: "BOA", short: "BOA", color: "#8E5BD0" } },
-    roles: {}
+    roles: {},
+    // 멤버 픽셀 얼굴: assets/boa/<이름의 해시>.png (이름은 저장소에 적지 않고 해시로만 연결)
+    faces: ["02d07044", "12e9ad5f", "159a758f", "15c1e745", "184fe394", "2f3cbe39", "48b5045d", "61698feb", "a884e618", "b145a1c3", "ec884161", "ee1fc891"]
   },
   beopin: {
     sub: "법인세과", room: "BEOPIN26",
@@ -420,12 +422,21 @@ const CROWN = (() => {
 })();
 
 // mode: "idle"(서 있기) · "run"(달리기) · "cheer"(골인 점프)
+// 이름 → 8자리 해시 (얼굴 그림 파일 이름). 이름 원문은 저장소에 남기지 않아요
+export function nameKey(s) {
+  let h = 0x811c9dc5;
+  for (const b of new TextEncoder().encode(String(s || "").trim())) { h ^= b; h = Math.imul(h, 0x01000193) >>> 0; }
+  return h.toString(16).padStart(8, "0");
+}
+const FACES = new Set(CFG.faces || []);
 export function personHtml(id, name, teamKey, mode = "idle", extra = "") {
   const info = infoOf(teamKey);
+  const face = FACES.size && FACES.has(nameKey(name)) ? nameKey(name) : null;
   const color = info?.color || "#888888";
   const h = hash(id);
   const pal = { H: HAIRS[(h >> 3) % HAIRS.length], S: SKINS[h % SKINS.length], E: "#1D2433", C: "#F28C8C", M: "#8A3B22", T: color, D: shade(color, 0.72) };
-  const filled = (x, y) => y >= 0 && y < SPRITE.length && x >= 0 && x < SPRITE[0].length && SPRITE[y][x] !== ".";
+  const top = face ? 8 : 0;   // 얼굴 그림이 있으면 몸통만 그리고 머리는 그림으로
+  const filled = (x, y) => y >= top && y < SPRITE.length && x >= 0 && x < SPRITE[0].length && SPRITE[y][x] !== ".";
   // 같은 색이 가로로 이어지는 칸은 사각형 하나로 합쳐서 그려요 (화면이 덜 무거워짐)
   let rects = "";
   for (let y = -1; y <= SPRITE.length; y++) {
@@ -446,8 +457,9 @@ export function personHtml(id, name, teamKey, mode = "idle", extra = "") {
   const crown = ROLES[teamKey] ? CROWN : "";
   return `<div class="person ${mode}" data-id="${esc(id)}" ${extra}>
     ${crown}<div class="tag" style="--c:${color}">${esc(name)}</div>
-    <svg viewBox="0 0 ${SW} ${SH}" shape-rendering="crispEdges" aria-hidden="true"><g class="bd">${rects}
+    <svg viewBox="0 ${face ? -9 : 0} ${SW} ${face ? SH + 9 : SH}" shape-rendering="crispEdges" aria-hidden="true"><g class="bd">${rects}
       <text x="${SW / 2}" y="14.6" text-anchor="middle" font-size="4.4" font-family="Galmuri11B, Galmuri11, monospace" fill="#fff">${letter}</text>
+      ${face ? `<image href="assets/boa/${face}.png" x="-2.5" y="-8.6" width="19" height="20.7" style="image-rendering:pixelated"/>` : ""}
     </g></svg></div>`;
 }
 
