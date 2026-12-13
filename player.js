@@ -8,10 +8,10 @@ import {
 ,
   MOLE, MOLE_PTS, moleSchedule, MOLE_SVG, GOLD_SVG, BOMB_SVG,
   BALLOON, balloonScore, BALLOON_SVG, TUG, TUG_SIDES
-} from "./common.js?v=2612112059";
+} from "./common.js?v=2612131818";
 const raceName = () => S.race.title || "100M 달리기";
-import { sfx } from "./sound.js?v=2612112059";
-import { reloadIfOutdated } from "./common.js?v=2612112059";
+import { sfx } from "./sound.js?v=2612131818";
+import { reloadIfOutdated } from "./common.js?v=2612131818";
 
 const app = document.getElementById("app");
 let pid = store("pid");
@@ -94,16 +94,17 @@ function render() {
 
 function joinView() {
   const cur = me() || {};
-  let team = cur.team || "";
+  const onlyTeam = TEAM_KEYS.length === 1 && !ROLE_KEYS.length ? TEAM_KEYS[0] : "";   // 고를 게 하나뿐이면 소속 선택 생략
+  let team = cur.team || onlyTeam;
   shell(`<div class="titlebox">${titleHtml()}</div>
     <div class="card pxbox">
       <div class="preview" id="pv"></div>
       <div class="field"><label for="nm">이름</label>
         <input id="nm" maxlength="8" placeholder="예) 홍길동" value="${esc(cur.name || "")}" autocomplete="off"></div>
-      <div class="field" style="margin-top:12px"><label>소속 ${TEAM_WORD}</label>
-        <div class="teams">${TEAM_KEYS.map((k) => `<button class="team-btn" data-k="${k}" style="--c:${TEAMS[k].color}">${TEAMS[k].name}</button>`).join("")}</div></div>
-      <div class="field" style="margin-top:12px"><label>특별 역할 <span class="muted" style="font-size:12px">(해당하시는 분만)</span></label>
-        <div class="teams roles">${ROLE_KEYS.map((k) => `<button class="team-btn" data-k="${k}" style="--c:${ROLES[k].color}">👑 ${ROLES[k].name}</button>`).join("")}</div></div>
+      ${onlyTeam ? "" : `<div class="field" style="margin-top:12px"><label>소속 ${TEAM_WORD}</label>
+        <div class="teams">${TEAM_KEYS.map((k) => `<button class="team-btn" data-k="${k}" style="--c:${TEAMS[k].color}">${TEAMS[k].name}</button>`).join("")}</div></div>`}
+      ${ROLE_KEYS.length ? `<div class="field" style="margin-top:12px"><label>특별 역할 <span class="muted" style="font-size:12px">(해당하시는 분만)</span></label>
+        <div class="teams roles">${ROLE_KEYS.map((k) => `<button class="team-btn" data-k="${k}" style="--c:${ROLES[k].color}">👑 ${ROLES[k].name}</button>`).join("")}</div></div>` : ""}
       <p class="err" id="err"></p>
       <button class="btn gold" id="go" style="width:100%;font-size:22px">입장하기</button>
     </div>`, false);
