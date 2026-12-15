@@ -1,10 +1,10 @@
 // 성실납세지원국 모바일 체육대회 — 공통 모듈
 // 데이터는 Firebase Realtime Database의 rooms/<방코드> 아래에 저장됩니다.
 // 주소 끝에 ?mock 을 붙이면 Firebase 없이 이 브라우저 안에서만 동작하는 테스트 모드가 됩니다.
-import { firebaseConfig, ROOM_CODE } from "./firebase-config.js?v=2612131923";
+import { firebaseConfig, ROOM_CODE } from "./firebase-config.js?v=2612151714";
 // 배포할 때마다 tools/bump.py가 올려 주는 버전. 진행 화면이 새 버전이면 휴대폰이 알아서 새로 고침해요
 if (typeof window !== "undefined") window.__commonUrl = import.meta.url;   // 테스트에서 같은 모듈을 쓰려고
-export const APP_VERSION = 2612131923;
+export const APP_VERSION = 2612151714;
 // 옛 버전 화면이면 새 주소(?_=버전)로 다시 불러오기 (캐시 우회, 무한 반복 방지)
 export function reloadIfOutdated(latest) {
   if (!latest || !(latest > APP_VERSION) || typeof location === "undefined") return;
@@ -658,39 +658,11 @@ export function computeSurvival(players, game) {
   rows.forEach((r, i) => (r.rank = i > 0 && score(r) === score(rows[i - 1]) ? rows[i - 1].rank : i + 1));
   return { kind: "solo", game: "rpss", title: GAMES.rpss.name, champs: rows.filter((r) => r.rank === 1), ranking: rows, rounds: Object.keys(game?.rounds || {}).length };
 }
-export const MOLE_SVG = pixelSvg([
-  "...BBBBB...",
-  "..BBBBBBB..",
-  ".BBWBBBWBB.",
-  ".BBKBBBKBB.",
-  "BBBBBPBBBBB",
-  "BBBBPPPBBBB",
-  "BBBBBWBBBBB",
-  "BLLBBBBBLLB",
-  "BLLBBBBBLLB"
-], { B: "#8A5A3B", W: "#FFFFFF", K: "#1D2433", P: "#F28CA0", L: "#D9A27E" }, { cls: "mole-svg" });
-export const GOLD_SVG = pixelSvg([
-  "....Y.Y....",
-  "...YYYYY...",
-  "..GGGGGGG..",
-  ".GGWGGGWGG.",
-  ".GGKGGGKGG.",
-  "GGGGGPGGGGG",
-  "GGGGPPPGGGG",
-  "GLLGGGGGLLG",
-  "GLLGGGGGLLG"
-], { G: "#F2C230", Y: "#FF6B3D", W: "#FFFFFF", K: "#1D2433", P: "#F28CA0", L: "#FFE48A" }, { cls: "mole-svg" });
-export const BOMB_SVG = pixelSvg([
-  ".....YR....",
-  "....Y......",
-  "...KKK.....",
-  "..KKKKK....",
-  ".KKWKKKK...",
-  ".KWKKKKK...",
-  ".KKKKKKK...",
-  "..KKKKK....",
-  "...KKK....."
-], { K: "#2B2F3A", W: "#8B93A6", Y: "#FFC83D", R: "#E2574C" }, { cls: "mole-svg" });
+// 두더지 그림 (제미나이로 만든 그림을 잘라 배경을 지운 PNG)
+const moleImg = (n, alt) => `<img class="mole-img ${n}" src="assets/mole-${n}.png" alt="${alt}" draggable="false">`;
+export const MOLE_SVG = moleImg("mole", "두더지");
+export const GOLD_SVG = moleImg("gold", "황금 두더지");
+export const BOMB_SVG = moleImg("bomb", "폭탄");
 export const BALLOON_SVG = pixelSvg([
   "..RRRRR..",
   ".RRRRRRR.",
