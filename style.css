@@ -115,3 +115,22 @@ img, .pixel { image-rendering: pixelated; }
 .fancy-title .spk { position: absolute; width: clamp(14px, 1.6vw, 28px); pointer-events: none; animation: twinkle 1.8s steps(3, jump-none) infinite; animation-delay: var(--d); }
 .fancy-title .spk svg { width: 100%; height: auto; display: block; }
 @keyframes twinkle { 0%, 100% { transform: scale(0); } 40%, 60% { transform: scale(1); } }
+
+/* ---------- 게임 방법 안내 ---------- */
+.howto { background: #FFFDF5; padding: 0 0 14px; max-width: 1400px; align-self: start; height: auto; width: 100%; margin: 0 auto; text-align: left; }
+.ht-head { background: var(--ink, #1D2433); color: #FFD84A; font-family: "Galmuri11B", monospace; text-align: center; padding: 10px 0; font-size: clamp(20px, 2vw, 34px); margin-bottom: 10px; }
+.ht-steps { list-style: none; margin: 0; padding: 0 clamp(12px, 2vw, 30px); display: grid; gap: clamp(8px, 1.2vh, 16px); }
+.ht-steps li { display: grid; grid-template-columns: auto auto 1fr; align-items: center; gap: clamp(8px, 1vw, 16px); background: #fff; border: 3px solid #1D2433; padding: clamp(8px, 1.1vh, 14px) clamp(10px, 1vw, 18px); font-size: clamp(18px, 2.05vw, 40px); line-height: 1.3; }
+.ht-no { display: grid; place-items: center; width: 1.7em; height: 1.7em; background: #E2574C; color: #fff; font-family: "Galmuri11B", monospace; }
+.ht-em { font-size: 1.35em; }
+.ht-tx b { color: #C8372D; }
+.ht-tx small { font-size: .72em; color: #6B7489; }
+.ht-win { margin: clamp(10px, 1.4vh, 18px) clamp(12px, 2vw, 30px) 0; padding: 10px 14px; background: #FFE27A; border: 3px solid #1D2433; text-align: center; font-family: "Galmuri11B", monospace; font-size: clamp(18px, 2vw, 38px); }
+.ht-win small { font-family: inherit; font-size: .8em; }
+.howto-wrap { display: grid; justify-items: center; align-content: start; gap: 1.6vh; padding: 1.5vh 3vw; }
+.howto-wrap .ht-ready { font-size: clamp(20px, 2vw, 34px); color: #fff; text-shadow: 3px 3px 0 #1D2433; }
+.howto.ph { padding-bottom: 10px; }
+.howto.ph .ht-head { font-size: 20px; padding: 8px 0; margin-bottom: 8px; }
+.howto.ph .ht-steps { padding: 0 8px; gap: 6px; }
+.howto.ph .ht-steps li { font-size: 15px; padding: 7px 8px; gap: 7px; border-width: 2px; }
+.howto.ph .ht-win { font-size: 15px; margin: 8px 8px 0; padding: 8px; }

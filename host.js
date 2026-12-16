@@ -6,13 +6,13 @@ import {
   historyKey, historyEntry, computeOverall, RANK_PTS, titleHtml, computeSurvival, ROBOT, HAND_KEYS,
   VARIANT, ROLE_LABEL, TEAM_WORD, rolePtsText, SOLO, GAME_ORDER, GAME_SPARE, staffPodium, computeOverallSolo,
   TITLE_FULL, HIDE_COUNTS, SEC10_FIXED, GAME_SECTIONS, FINAL, PRELIM, GAME_NAMES, isRaceKey, raceDef, qualifiers,
-  MOLE, MOLE_PTS, moleSchedule, moleResults, MOLE_SVG, GOLD_SVG, BOMB_SVG,
+  MOLE, MOLE_PTS, moleSchedule, moleResults, MOLE_SVG, GOLD_SVG, BOMB_SVG, howtoOf, howtoHtml,
   BALLOON, balloonScore, balloonResults, BALLOON_SVG, TUG, TUG_SIDES, tugPos
 , GENDER, setGenders
-} from "./common.js?v=2612151714";
-import { ROOM_CODE } from "./firebase-config.js?v=2612151714";
-import { APP_VERSION, reloadIfOutdated } from "./common.js?v=2612151714";
-import { sfx, isMuted, setMuted, bgm } from "./sound.js?v=2612151714";
+} from "./common.js?v=2612160930";
+import { ROOM_CODE } from "./firebase-config.js?v=2612160930";
+import { APP_VERSION, reloadIfOutdated } from "./common.js?v=2612160930";
+import { sfx, isMuted, setMuted, bgm } from "./sound.js?v=2612160930";
 
 const $ = (q) => document.querySelector(q);
 const app = $("#app"), controls = $("#controls"), cdEl = $("#cd");
@@ -89,15 +89,15 @@ function setControls(btns) {
 
 function render(force = false) {
   // 모르는 단계(다른 프로그램이 남긴 값 등)면 로비로 보여 줘서 빈 화면이 되지 않게
-  if (!["lobby", "race", "game", "result", "overall"].includes(S.state.phase)) S.state = { ...S.state, phase: "lobby" };
+  if (!["lobby", "howto", "race", "game", "result", "overall"].includes(S.state.phase)) S.state = { ...S.state, phase: "lobby" };
   const st = S.state, ph = st.phase;
   const key = ph === "race" ? `race:${st.id}:${S.race.id}:${(S.race.roster || []).length}`
-    : ph === "game" ? `game:${st.id}:${S.game.id === st.id}:${st.round}:${st.step}` : ph;
+    : ph === "game" ? `game:${st.id}:${S.game.id === st.id}:${st.round}:${st.step}` : ph === "howto" ? `howto:${st.key}` : ph;
   if (ph !== "result") stopFireworks();
   if (ph !== "race") cdEl.innerHTML = "";
+  if (finalPick && (ph === "lobby" || ph === "howto")) { viewKey = "finalpick"; return finalPickView(); }
   if (ph === "lobby") {
     if (!isMuted()) bgm.start();
-    if (finalPick) { viewKey = "finalpick"; return finalPickView(); }
     return lobbyView(key !== viewKey);
   }
   finalPick = null;
@@ -107,8 +107,26 @@ function render(force = false) {
   view = null;
   if (ph === "race") { if (S.race.id === st.id) raceView(); else viewKey = ""; }
   else if (ph === "game") { if (S.game.id === st.id && GAMES[st.game]) view = gameView(); else viewKey = ""; }
+  else if (ph === "howto") howtoView();
   else if (ph === "result") resultView();
   else if (ph === "overall") overallView();
+}
+
+// ---------- 게임 방법 안내 (게임을 누르면 먼저 보여 줘요) ----------
+function openHowto(g) {
+  if (!howtoOf(g.key)) return g.run();
+  db.update("", { state: { phase: "howto", key: g.key, id: String(Date.now()) } });
+}
+function howtoView() {
+  const key = S.state.key, g = gameOrder().find((x) => x.key === key), h = howtoOf(key);
+  if (!g || !h) { db.update("", { state: { phase: "lobby" } }); return; }
+  app.innerHTML = `<div class="rps"><div class="race-top"><h1>${g.icon} ${esc(g.name)}</h1><span class="sp"></span></div>
+    <div class="howto-wrap">${howtoHtml(key)}<p class="pxtext ht-ready">📱 휴대폰에도 같은 설명이 떠 있어요 · 준비되면 시작!</p></div></div>`;
+  setControls([
+    { label: "로비로", cls: "ghost", on: () => db.update("", { state: { phase: "lobby" } }) },
+    { label: "▶ 게임 시작", cls: "gold", on: () => g.run() }
+  ]);
+  sfx.start?.();
 }
 
 // ---------- 첫 화면 (로비) ----------
@@ -140,7 +158,7 @@ function lobbyView(fresh) {
       const li = e.target.closest("li[data-i]");
       if (!li || !plist().length) return;
       sfx.click();
-      gameOrder()[+li.dataset.i].run();
+      openHowto(gameOrder()[+li.dataset.i]);
     };
     if (window.QRCode) new QRCode($("#qr"), { text: joinUrl(), width: 480, height: 480, colorDark: "#1D2433", colorLight: "#ffffff" });
     else $("#qr").innerHTML = `<p style="word-break:break-all;font-size:14px">${esc(joinUrl())}</p>`;

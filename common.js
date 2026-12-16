@@ -1,10 +1,10 @@
 // 성실납세지원국 모바일 체육대회 — 공통 모듈
 // 데이터는 Firebase Realtime Database의 rooms/<방코드> 아래에 저장됩니다.
 // 주소 끝에 ?mock 을 붙이면 Firebase 없이 이 브라우저 안에서만 동작하는 테스트 모드가 됩니다.
-import { firebaseConfig, ROOM_CODE } from "./firebase-config.js?v=2612151714";
+import { firebaseConfig, ROOM_CODE } from "./firebase-config.js?v=2612160930";
 // 배포할 때마다 tools/bump.py가 올려 주는 버전. 진행 화면이 새 버전이면 휴대폰이 알아서 새로 고침해요
 if (typeof window !== "undefined") window.__commonUrl = import.meta.url;   // 테스트에서 같은 모듈을 쓰려고
-export const APP_VERSION = 2612151714;
+export const APP_VERSION = 2612160930;
 // 옛 버전 화면이면 새 주소(?_=버전)로 다시 불러오기 (캐시 우회, 무한 반복 방지)
 export function reloadIfOutdated(latest) {
   if (!latest || !(latest > APP_VERSION) || typeof location === "undefined") return;
@@ -692,3 +692,102 @@ export const ROBOT = pixelSvg([
   "LLLRLRLLL",
   ".LLLLLLL."
 ], { A: "#E2574C", G: "#A9B4C8", E: "#5AF0FF", M: "#1D2433", L: "#7C879C", R: "#FFC83D" }, { cls: "robot" });
+
+// ---------- 게임 방법 안내 (진행 화면 · 휴대폰 공통) ----------
+// 게임을 누르면 먼저 이 안내가 큰 화면과 휴대폰에 함께 떠요. 진행자가 "게임 시작"을 눌러야 시작돼요
+const pick1 = (k) => (k ? `${ROLES[k]?.name || ""}` : "");
+const scoreWord = () => (SOLO ? "점수가 가장 높은 사람이 1위!" : `${TEAM_WORD}별 <b>1인당 평균 점수</b>로 순위 (인원이 달라도 공평)`);
+export function howtoOf(key) {
+  if (typeof key !== "string") return null;   // 상태를 아직 다 못 받았을 때
+  if (isRaceKey(key) || key === "race-shake") {
+    const d = raceDef(key);
+    const who = d.teams ? d.teams.map((t) => infoOf(t)?.name).filter(Boolean).join(" · ") : "";
+    const steps = d.mode === "shake" ? [
+      ["📲", "휴대폰에 <b>센서 허용</b> 버튼이 나오면 꼭 눌러 주세요"],
+      ["🤜", "휴대폰을 손에 꼭 쥐고 <b>위아래로 힘껏 흔들어요</b>"],
+      ["🏁", `<b>${d.goal}번</b> 흔들면 골인! 큰 화면에서 내 캐릭터가 달려요`]
+    ] : [
+      ["👣", "휴대폰에 <b>왼발 · 오른발</b> 버튼 두 개가 나와요"],
+      ["👆", "두 버튼을 <b>번갈아</b> 눌러야 앞으로 가요<br><small>같은 쪽만 연타하면 멈춰요 · 여러 손가락 연타도 안 통해요</small>"],
+      ["🏁", `<b>${d.goal}걸음</b>이면 골인! 큰 화면에서 내 캐릭터가 달려요`]
+    ];
+    steps.splice(0, 0, ["🚦", "<b>3 · 2 · 1</b> 신호가 끝나야 출발 (미리 누르면 안 움직여요)"]);
+    const win = d.test ? "연습 경기예요. 점수는 없으니 마음껏 연습하세요!"
+      : d.final ? "가장 먼저 골인한 사람이 <b>최종 우승!</b>"
+      : d.teams ? `먼저 골인한 순서대로 순위 · <b>1위는 결승 진출!</b>${who ? `<br><small>이번 출전: ${esc(who)} (나머지는 응원!)</small>` : ""}`
+      : SOLO ? "먼저 골인한 순서대로 순위!" : `먼저 골인한 순서대로 순위 · ${TEAM_WORD}별 평균 기록으로 ${TEAM_WORD} 순위`;
+    return { icon: d.mode === "shake" ? "📳" : d.final ? "🏆" : "🏃", title: GAME_NAMES[key]?.list || d.list || d.name, steps, win };
+  }
+  if (key.startsWith("rps-")) {
+    const r = key.slice(4), nm = pick1(r);
+    return { icon: "✊", title: `${nm}을 이겨라`, steps: [
+      ["👑", `큰 화면의 <b>${nm}</b>도 휴대폰으로 가위·바위·보를 몰래 내요`],
+      ["✌️", `나는 휴대폰에서 <b>${GAMES.rps.sec}초 안에</b> 가위·바위·보 중 하나를 눌러요`],
+      ["⭐", `${nm}을 <b>이기면</b> 점수 · 비기거나 지면 0점`],
+      ["📈", `모두 ${GAMES.rps.rounds}라운드 · <b>라운드 숫자만큼</b> 점수 (1라운드 1점 … ${GAMES.rps.rounds}라운드 ${GAMES.rps.rounds}점)`]
+    ], win: scoreWord() };
+  }
+  const roleWho = ROLE_LABEL || "진행자";
+  const g = {
+    oddeven: { icon: "⚪", steps: [
+      ["🤫", `<b>${roleWho}</b>이 휴대폰으로 <b>홀 · 짝</b> 중 하나를 몰래 골라요${ROLE_KEYS.length > 1 ? " (라운드마다 번갈아)" : ""}`],
+      ["🤔", `나는 ${GAMES.oddeven.sec}초 안에 <b>뭘 골랐을지</b> 맞혀서 눌러요`],
+      ["⭐", `맞히면 점수 · 모두 ${GAMES.oddeven.rounds}라운드, <b>라운드 숫자만큼</b> 점수`]
+    ] },
+    cup: { icon: "🥤", steps: [
+      ["⚽", `<b>${roleWho}</b>이 빨강 · 파랑 · 초록 컵 중 하나에 <b>공을 숨겨요</b>${ROLE_KEYS.length > 1 ? " (라운드마다 번갈아)" : ""}`],
+      ["🤔", `나는 ${GAMES.cup.sec}초 안에 <b>공이 있을 컵</b>을 골라 눌러요`],
+      ["⭐", `맞히면 점수 · 모두 ${GAMES.cup.rounds}라운드, <b>라운드 숫자만큼</b> 점수`]
+    ] },
+    nunchi: { icon: "👀", steps: [
+      ["❓", `큰 화면에 <b>${roleWho}의 취향</b>을 묻는 질문이 나와요 (예: 커피? 차?)`],
+      ["🤫", `${roleWho}도 휴대폰으로 자기 답을 몰래 골라요`],
+      ["👀", `나는 ${GAMES.nunchi.sec}초 안에 <b>${roleWho}이 골랐을 답</b>을 눌러요`],
+      ["⭐", `답이 같으면 점수 · ${rolePtsText("과 같으면")}`]
+    ] },
+    sec10: SEC10_FIXED ? { icon: "⏱️", steps: [
+      ["🙈", "시계는 안 보여요. <b>시작 신호</b>가 나면 속으로 숫자를 세요"],
+      ["✋", `딱 <b>${SEC10_FIXED}초</b>라고 생각될 때 휴대폰의 <b>STOP</b>을 눌러요`],
+      ["🥇", `${SEC10_FIXED}초에 가까운 순서로 1위 ${RANK_PTS[1]}점 · 2위 ${RANK_PTS[2]}점 · 3위 ${RANK_PTS[3]}점 (모두 ${SEC10.rounds}라운드)`]
+    ] } : { icon: "⏱️", steps: [
+      ["🤫", `<b>${roleWho}</b>이 ${SEC10.min}~${SEC10.max}초 사이 <b>비밀 목표 시간</b>을 정해요`],
+      ["🙈", "시작 신호가 나면 시계 없이 속으로 세요"],
+      ["✋", "목표 시간이라고 생각될 때 <b>STOP</b>을 눌러요"],
+      ["⭐", `목표에 가장 가까운 사람이 점수 · ${rolePtsText(" 목표에 가장 가까우면")} (모두 ${SEC10.rounds}라운드)`]
+    ] },
+    rpss: { icon: "🤖", steps: [
+      ["🤖", "큰 화면의 <b>로봇</b>과 다 같이 가위바위보!"],
+      ["✌️", `휴대폰에서 <b>${GAMES.rpss.sec}초 안에</b> 하나를 눌러요 (안 누르면 탈락)`],
+      ["✅", "로봇을 <b>이기면 생존</b> · 지거나 <b>비기면 탈락</b>"],
+      ["🔁", "살아남은 사람끼리 계속! 모두 지면 그 판은 없던 일로 다시 해요"]
+    ], win: "<b>최후의 1명</b>이 우승!" },
+    mole: { icon: "🔨", steps: [
+      ["📱", `휴대폰에 구멍 ${MOLE.holes}개가 나오고, <b>모두에게 똑같은 두더지</b>가 동시에 튀어나와요`],
+      ["👆", "튀어나온 두더지를 <b>빨리 톡!</b> 눌러요"],
+      ["⭐", `두더지 <b>+${MOLE_PTS.mole}</b> · 황금 두더지 <b>+${MOLE_PTS.gold}</b> · 폭탄은 누르면 <b>${MOLE_PTS.bomb}</b>`],
+      ["⏱️", `${MOLE.sec}초 동안! 큰 화면에 실시간 순위가 나와요`]
+    ] },
+    balloon: { icon: "🎈", steps: [
+      ["👆", `${BALLOON.sec}초 동안 화면을 누를 때마다 풍선이 <b>커져요</b>`],
+      ["✋", "원하는 크기에서 <b>멈춤</b>! 그 크기(%)가 내 점수"],
+      ["💥", `풍선은 <b>${BALLOON.min}~${BALLOON.max}% 사이 어딘가</b>에서 터져요 · 터지는 곳은 <b>모두 같고</b>, 아무도 몰라요`],
+      ["🎯", `터지면 0점! 욕심과 눈치 싸움 · 모두 ${BALLOON.rounds}라운드 점수 합계`]
+    ] },
+    tug: { icon: "🪢", steps: [
+      ["🎲", "<b>청팀 · 홍팀</b>을 무작위로 나눠요 (휴대폰에 내 팀이 나와요)"],
+      ["👣", "<b>왼발 · 오른발</b> 버튼을 번갈아 빠르게 눌러 밧줄을 당겨요"],
+      ["⚖️", "인원이 달라도 공평하게 <b>한 사람당 평균 걸음</b>으로 겨뤄요"],
+      ["🏁", `${TUG.sec}초 안에 끝까지 당기면 바로 승리 · 시간이 끝나면 더 당긴 팀 승리`]
+    ], win: "이긴 팀 모두 승리!" }
+  }[key];
+  if (!g) return null;
+  return { title: GAME_NAMES[key]?.list || GAMES[key]?.name || key, win: g.win || scoreWord(), ...g };
+}
+export function howtoHtml(key, { phone = false } = {}) {
+  const h = howtoOf(key);
+  if (!h) return "";
+  return `<div class="howto pxbox ${phone ? "ph" : ""}">
+    <div class="ht-head">📖 게임 방법</div>
+    <ol class="ht-steps">${h.steps.map(([e, t], i) => `<li><span class="ht-no">${i + 1}</span><span class="ht-em">${e}</span><span class="ht-tx">${t}</span></li>`).join("")}</ol>
+    <div class="ht-win">🏆 ${h.win}</div></div>`;
+}

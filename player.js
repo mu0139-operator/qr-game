@@ -6,13 +6,13 @@ import {
   ROLE_LABEL, TEAM_WORD, rolePtsText, SOLO, staffPodium, computeOverallSolo,
   TITLE_FULL, SEC10_FIXED, RANK_PTS, FINAL, PRELIM, qualifiers
 ,
-  MOLE, MOLE_PTS, moleSchedule, MOLE_SVG, GOLD_SVG, BOMB_SVG,
+  MOLE, MOLE_PTS, moleSchedule, MOLE_SVG, GOLD_SVG, BOMB_SVG, howtoOf, howtoHtml,
   BALLOON, balloonScore, BALLOON_SVG, TUG, TUG_SIDES
 , GENDER, setGenders
-} from "./common.js?v=2612151714";
+} from "./common.js?v=2612160930";
 const raceName = () => S.race.title || "100M 달리기";
-import { sfx } from "./sound.js?v=2612151714";
-import { reloadIfOutdated } from "./common.js?v=2612151714";
+import { sfx } from "./sound.js?v=2612160930";
+import { reloadIfOutdated } from "./common.js?v=2612160930";
 
 const app = document.getElementById("app");
 let pid = store("pid");
@@ -56,7 +56,7 @@ const clearResultSound = () => {
 };
 
 function render() {
-  if (!["lobby", "race", "game", "result", "overall"].includes(S.state.phase)) S.state = { ...S.state, phase: "lobby" };
+  if (!["lobby", "howto", "race", "game", "result", "overall"].includes(S.state.phase)) S.state = { ...S.state, phase: "lobby" };
   const st = S.state, ph = st.phase;
   const m = me();
   const inRace = (S.race.roster || []).includes(pid) && S.race.id === st.id;
@@ -66,6 +66,7 @@ function render() {
   const histCnt = Object.keys(S.history || {}).length;
   let key;
   if (!m || editing) key = "join";
+  else if (ph === "howto") key = st.key ? `howto:${st.key}` : "wait";
   else if (ph === "race" && inRace) key = `race:${st.id}:${S.race.mode || ""}`;
   else if (ph === "race") key = "watch";
   else if (ph === "game" && S.game.id === st.id && GAMES[st.game]) key = `game:${st.id}:${st.round}:${st.step}:${st.step === "reveal" ? `${ansKey}|${tgtKey}|${R_().cpu || ""}|${aliveCnt}` : ""}`;
@@ -83,6 +84,7 @@ function render() {
   else if (key === "watch") shell(S.race.kind === "final" || S.race.kind === "heat"
     ? `<p class="big pxtext" style="font-size:40px">📣 ${S.race.kind === "final" ? "결승전!" : "응원 타임!"}</p><div class="card pxbox"><p class="msg">${esc(raceName())}</p><p class="muted">${S.race.kind === "final" ? "예선을 통과한 선수들이 달리고 있어요." : "이번 경기는 다른 과 차례예요."}<br>큰 화면을 보며 힘껏 응원해 주세요!</p></div><div class="hero">${personHtml(pid, m.name, m.team, "cheer")}</div>`
     : `<div class="card pxbox"><p class="msg">경기가 진행 중이에요</p><p class="muted">이번 경기는 관전하고, 다음 경기부터 함께해요!</p></div>`);
+  else if (key.startsWith("howto:")) howtoPhone();
   else if (key === "wait") shell(`<div class="card pxbox"><p class="msg">불러오는 중…</p></div>`);
   else if (key.startsWith("game:")) gameView();
   else if (key.startsWith("result")) resultView();
@@ -91,6 +93,16 @@ function render() {
 }
 
 
+
+// ---------- 게임 방법 안내 ----------
+function howtoPhone() {
+  const k = S.state.key, h = howtoOf(k), m = me();
+  if (!h) return shell(`<div class="card pxbox"><p class="msg">곧 게임이 시작돼요!</p></div>`);
+  shell(`<p class="big pxtext" style="font-size:34px;margin:4px 0">${h.icon} ${esc(h.title)}</p>
+    ${howtoHtml(k, { phone: true })}
+    <p class="muted" style="margin-top:10px;color:#fff;text-shadow:2px 2px 0 #1D2433">진행자가 시작하면 바로 화면이 바뀌어요 · 휴대폰을 켜 두세요!</p>`);
+  sfx.pick?.();
+}
 
 // ---------- 입장 ----------
 
