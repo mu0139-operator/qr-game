@@ -1,10 +1,10 @@
 // 성실납세지원국 모바일 체육대회 — 공통 모듈
 // 데이터는 Firebase Realtime Database의 rooms/<방코드> 아래에 저장됩니다.
 // 주소 끝에 ?mock 을 붙이면 Firebase 없이 이 브라우저 안에서만 동작하는 테스트 모드가 됩니다.
-import { firebaseConfig, ROOM_CODE } from "./firebase-config.js?v=2612201213";
+import { firebaseConfig, ROOM_CODE } from "./firebase-config.js?v=2612201231";
 // 배포할 때마다 tools/bump.py가 올려 주는 버전. 진행 화면이 새 버전이면 휴대폰이 알아서 새로 고침해요
 if (typeof window !== "undefined") window.__commonUrl = import.meta.url;   // 테스트에서 같은 모듈을 쓰려고
-export const APP_VERSION = 2612201213;
+export const APP_VERSION = 2612201231;
 // 옛 버전 화면이면 새 주소(?_=버전)로 다시 불러오기 (캐시 우회, 무한 반복 방지)
 export function reloadIfOutdated(latest) {
   if (!latest || !(latest > APP_VERSION) || typeof location === "undefined") return;
@@ -74,7 +74,7 @@ const VARIANTS = {
   },
   // BOA 모임 버전: 한 모임(역할 없음) · 다 같이 하는 액션 게임 5종 · 모두 개인전
   boa: {
-    sub: "BOA", main: "연말모임 게임", room: "BOAPARTY26", solo: true, bg: "assets/bg-party.jpg",
+    sub: "BOA", main: "연말모임 게임", room: "BOAPARTY26", solo: true, bg: "assets/bg-boa.jpg", bgPhoto: true,
     hideCounts: true,
     order: ["race", "mole", "balloon", "tug", "rpss"],
     teams: { boa: { name: "BOA", short: "BOA", color: "#8E5BD0" } },
@@ -132,6 +132,7 @@ export function qualifiers(history) {
 export const GAME_SPARE = CFG.spare || [];     // 예비 게임
 if (CFG.main && typeof document !== "undefined") document.title = document.title.replace(/.*?모바일 체육대회/, TITLE_FULL);
 if (CFG.bg && typeof document !== "undefined") document.documentElement.style.setProperty("--bg-img", `url("${CFG.bg}")`);
+if (CFG.bgPhoto && typeof document !== "undefined") document.documentElement.classList.add("photo-bg");   // 사진 배경은 픽셀 처리 없이 부드럽게
 export const RACE_M = 100;               // 100번 누르면 100m = 결승
 
 export const TEAMS = CFG.teams;

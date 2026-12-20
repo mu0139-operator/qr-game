@@ -11,7 +11,7 @@ V = {
     #  주소 이름 : (버전, 제목, 설명, 미리보기 그림)
     "party":  ("party",  "성실납세지원국 송년회 이벤트 게임", "QR로 접속하는 송년회 모바일 게임", "assets/bg-party.jpg"),
     "songmu": ("songmu", "모바일 이벤트 게임",                "QR로 접속하는 모바일 이벤트 게임", "assets/bg-party.jpg"),
-    "boa":    ("boa",    "BOA 연말모임 게임",                 "QR로 접속하는 BOA 연말모임 모바일 게임", "assets/bg-party.jpg"),
+    "boa":    ("boa",    "BOA 연말모임 게임",                 "QR로 접속하는 BOA 연말모임 모바일 게임", "assets/bg-boa.jpg"),
     "beopin": ("beopin", "법인세과 모바일 체육대회",           "QR로 접속하는 모바일 체육대회", "assets/bg-sports.png"),
 }
 TPL = """<!doctype html>
