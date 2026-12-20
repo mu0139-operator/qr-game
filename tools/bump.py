@@ -11,3 +11,5 @@ for f in ["index.html", "host.html", "common.js", "host.js", "player.js"]:
     s = re.sub(r"export const APP_VERSION = \d+;", f"export const APP_VERSION = {ver};", s)
     p.write_text(s, encoding="utf-8")
 print("version", ver)
+
+import runpy; runpy.run_path(str(root / "tools" / "pages.py"))

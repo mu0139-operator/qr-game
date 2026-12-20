@@ -9,10 +9,10 @@ import {
   MOLE, MOLE_PTS, moleSchedule, moleResults, MOLE_SVG, GOLD_SVG, BOMB_SVG, howtoOf, howtoHtml,
   BALLOON, balloonScore, balloonResults, BALLOON_SVG, TUG, TUG_SIDES, tugPos
 , GENDER, setGenders
-} from "./common.js?v=2612160930";
-import { ROOM_CODE } from "./firebase-config.js?v=2612160930";
-import { APP_VERSION, reloadIfOutdated } from "./common.js?v=2612160930";
-import { sfx, isMuted, setMuted, bgm } from "./sound.js?v=2612160930";
+} from "./common.js?v=2612201213";
+import { ROOM_CODE } from "./firebase-config.js?v=2612201213";
+import { APP_VERSION, reloadIfOutdated } from "./common.js?v=2612201213";
+import { sfx, isMuted, setMuted, bgm } from "./sound.js?v=2612201213";
 
 const $ = (q) => document.querySelector(q);
 const app = $("#app"), controls = $("#controls"), cdEl = $("#cd");
