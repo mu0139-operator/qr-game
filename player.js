@@ -9,10 +9,10 @@ import {
   MOLE, MOLE_PTS, moleSchedule, MOLE_SVG, GOLD_SVG, BOMB_SVG, howtoOf, howtoHtml,
   BALLOON, balloonScore, BALLOON_SVG, TUG, TUG_SIDES
 , GENDER, setGenders
-} from "./common.js?v=2612211347";
+} from "./common.js?v=2612211349";
 const raceName = () => S.race.title || "100M 달리기";
-import { sfx } from "./sound.js?v=2612211347";
-import { reloadIfOutdated } from "./common.js?v=2612211347";
+import { sfx } from "./sound.js?v=2612211349";
+import { reloadIfOutdated } from "./common.js?v=2612211349";
 
 const app = document.getElementById("app");
 let pid = store("pid");
