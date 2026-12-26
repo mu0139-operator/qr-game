@@ -10,7 +10,7 @@
 <meta property="og:title" content="성실납세지원국 모바일 체육대회">
 <meta property="og:description" content="QR로 접속하는 모바일 체육대회">
 <meta property="og:image" content="https://mu0139-operator.github.io/qr-game/assets/bg-sports.png">
-<link rel="stylesheet" href="style.css?v=2612211349">
+<link rel="stylesheet" href="style.css?v=2612261139">
 <link rel="preload" href="vendor/galmuri/Galmuri11-Bold.woff2" as="font" type="font/woff2" crossorigin>
 <style>
   body { overscroll-behavior: none; touch-action: manipulation; user-select: none; -webkit-user-select: none; background: #8FD3FF; }
@@ -40,6 +40,11 @@
   .pad:active { transform: translate(6px, 6px); box-shadow: 2px 2px 0 var(--ink); }
   .pad b { font-size: 52px; }
   .pad span { font-size: 17px; }
+  /* 눈썰매 레이스 */
+  .sled-cv { display: block; margin: 6px auto 0; border: 4px solid #1D2433; box-shadow: 5px 5px 0 #1D2433; background: #F4F8FF; touch-action: none; image-rendering: pixelated; }
+  .sled-pads { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; width: 100%; max-width: 460px; margin: 12px auto 0; }
+  .sled-pad { font-family: "Galmuri11B", monospace; font-size: 44px; height: 92px; background: #fff; color: #1D2433; border: 4px solid #1D2433; box-shadow: 0 6px 0 #1D2433; touch-action: none; user-select: none; -webkit-user-select: none; }
+  .sled-pad:active { transform: translateY(5px); box-shadow: 0 1px 0 #1D2433; background: #CFE3FF; }
   .mole-top { display: flex; justify-content: space-between; width: 100%; font-size: 34px; color: #fff; text-shadow: 3px 3px 0 #1D2433; }
   .mole-grid { display: grid; grid-template-columns: repeat(3, 1fr); background:
       radial-gradient(circle at 25% 30%, #6CC152 0 2px, transparent 3px) 0 0 / 26px 26px,
@@ -109,6 +114,6 @@
 </head>
 <body>
 <div id="app"><div class="stage"><p class="muted">불러오는 중…</p></div></div>
-<script type="module" src="player.js?v=2612211349"></script>
+<script type="module" src="player.js?v=2612261139"></script>
 </body>
 </html>

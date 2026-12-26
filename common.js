@@ -1,10 +1,10 @@
 // 성실납세지원국 모바일 체육대회 — 공통 모듈
 // 데이터는 Firebase Realtime Database의 rooms/<방코드> 아래에 저장됩니다.
 // 주소 끝에 ?mock 을 붙이면 Firebase 없이 이 브라우저 안에서만 동작하는 테스트 모드가 됩니다.
-import { firebaseConfig, ROOM_CODE } from "./firebase-config.js?v=2612211349";
+import { firebaseConfig, ROOM_CODE } from "./firebase-config.js?v=2612261139";
 // 배포할 때마다 tools/bump.py가 올려 주는 버전. 진행 화면이 새 버전이면 휴대폰이 알아서 새로 고침해요
 if (typeof window !== "undefined") window.__commonUrl = import.meta.url;   // 테스트에서 같은 모듈을 쓰려고
-export const APP_VERSION = 2612211349;
+export const APP_VERSION = 2612261139;
 // 옛 버전 화면이면 새 주소(?_=버전)로 다시 불러오기 (캐시 우회, 무한 반복 방지)
 export function reloadIfOutdated(latest) {
   if (!latest || !(latest > APP_VERSION) || typeof location === "undefined") return;
@@ -68,7 +68,7 @@ const VARIANTS = {
   songmu: {
     sub: "", main: "모바일 이벤트 게임", room: "SONGMU26", solo: true, bg: "assets/bg-party.jpg",
     hideCounts: true, sec10Fixed: 10,
-    order: ["race", "rps-guk", "mole", "balloon", "tug", "rpss"],
+    order: ["race", "rps-guk", "mole", "sled", "balloon", "tug", "rpss"],
     teams: { songmu: { name: "송무과", short: "송무", color: "#3D7DD8" } },
     roles: { guk: { name: "국장님", short: "국", color: "#D08A1E", pts: 3 } }
   },
@@ -76,7 +76,7 @@ const VARIANTS = {
   boa: {
     sub: "BOA", main: "연말모임 게임", room: "BOAPARTY26", solo: true, bg: "assets/bg-boa.jpg", bgPhoto: true,
     hideCounts: true,
-    order: ["race", "mole", "balloon", "tug", "rpss"],
+    order: ["race", "mole", "sled", "balloon", "tug", "rpss"],
     teams: { boa: { name: "BOA", short: "BOA", color: "#8E5BD0" } },
     roles: {},
     gender: true   // 입장할 때 남/여 선택 → 여성은 긴 머리 캐릭터
@@ -178,6 +178,7 @@ export const GAMES = {
   sec10:   { name: "10초 맞히기",    icon: "⏱️", rounds: SEC10.rounds },
   rpss:    { name: "가위바위보 서바이벌", icon: "🤖", rounds: 0, sec: 8, solo: true },   // 개인전 (역할 없음, 끝날 때까지)
   mole:    { name: "두더지 잡기", icon: "🔨", rounds: 1 },   // 다 같이 30초, 각자 휴대폰에서 같은 두더지를 동시에
+  sled:    { name: "눈썰매 레이스", icon: "🛷", rounds: 1 },   // 다 같이 30초, 같은 코스를 각자 휴대폰에서 좌우로 피하며 내려가요
   balloon: { name: "풍선 터뜨리기", icon: "🎈", rounds: 3 },  // 연타로 부풀리고 터지기 전에 멈춤 (터지는 지점은 모두 같음)
   tug:     { name: "줄다리기", icon: "🪢", rounds: 1 }        // 청팀·홍팀 랜덤, 왼발·오른발 번갈아
 };
@@ -232,6 +233,30 @@ export function moleResults(players, scores) {
     .filter((r) => r.played).sort((a, b) => b.pts - a.pts);
   ranking.forEach((r, i) => (r.rank = i > 0 && r.pts === ranking[i - 1].pts ? ranking[i - 1].rank : i + 1));
   return { kind: "team", game: "mole", mode: null, title: GAMES.mole.name, ranking, teams: [] };
+}
+
+// ---------- 눈썰매 레이스 ----------
+// 모두 같은 seed로 똑같은 코스(나무·바위·선물)를 내려가요. 30초 동안 간 거리(m)가 기록이에요
+export const SLED = { sec: 30, lanes: 3, vMin: 9, vMax: 23, crashMs: 750, boostMs: 1500 };
+export function sledCourse(seed, len = 1400) {
+  let a = seed >>> 0;
+  const rnd = () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const objs = [];
+  for (let y = 45; y < len; ) {
+    const k = Math.min(1, y / 600);                          // 내려갈수록 장애물이 촘촘해져요
+    const nBlock = rnd() < 0.25 + 0.35 * k ? 2 : 1;          // 한 줄에 1~2개, 항상 한 칸은 비워 둬요
+    const lanes = [0, 1, 2].sort(() => rnd() - 0.5);
+    for (let j = 0; j < nBlock; j++) objs.push({ i: objs.length, y, lane: lanes[j], type: rnd() < 0.55 ? "tree" : "rock" });
+    if (rnd() < 0.3) objs.push({ i: objs.length, y: y + 4, lane: lanes[2], type: "gift" });
+    y += 13 - 4 * k + rnd() * 6;
+  }
+  return objs;
+}
+export function sledResults(players, dist) {
+  const ranking = Object.entries(players || {}).map(([pid, p]) => ({ pid, name: p.name, team: p.team, pts: Math.round(dist?.[pid] ?? 0), played: dist?.[pid] != null }))
+    .filter((r) => r.played).sort((a, b) => b.pts - a.pts);
+  ranking.forEach((r, i) => (r.rank = i > 0 && r.pts === ranking[i - 1].pts ? ranking[i - 1].rank : i + 1));
+  return { kind: "team", game: "sled", mode: null, unit: "m", title: GAMES.sled.name, ranking, teams: [] };
 }
 export const CHOICE_GAMES = ["rps", "oddeven", "cup", "nunchi"];
 export const gameTitle = (game, mode) => (game === "rps" ? `${ROLES[mode]?.name || ""}을 이겨라` : GAMES[game]?.name || "");
@@ -389,43 +414,52 @@ const SKINS = ["#F6CBA3", "#EDB98A", "#F3D2B6", "#D9A27A"];
 const HAIRS = ["#2B2420", "#4A3426", "#1E1E2A", "#6B4A2F"];
 
 // ---------- 픽셀 캐릭터 (머리 + 몸통) ----------
-// H 머리카락 · S 피부 · E 눈 · C 볼 · M 입 · T 과 색 몸통 · D 몸통 그림자. 테두리는 자동으로 그려요.
+// 3등신 귀여운 픽셀 캐릭터: 큰 머리 + 몸통·팔 + 다리 + 신발
+// H 머리카락 · S 피부 · E 눈 · W 눈 반짝이 · C 볼 · M 입 · T 과 색 옷 · D 옷 그림자 · P 바지 · K 신발 · R 리본. 테두리는 자동으로 그려요.
 const SPRITE = [
-  "....HHHH....",
-  "..HHHHHHHH..",
-  ".HHHHHHHHHH.",
-  ".HSSSSSSSSH.",
-  ".SSESSSSESS.",
-  ".SSESSSSESS.",
-  ".SCSSMMSSCS.",
-  "..SSSSSSSS..",
-  "...TTTTTT...",
-  "..TTTTTTTT..",
-  ".TTTTTTTTTT.",
-  ".TTTTTTTTTT.",
-  ".TTTTTTTTTT.",
-  ".TTTTTTTTTT.",
-  ".DTTTTTTTTD.",
-  "..DDDDDDDD.."
+  "....HHHHHH....",
+  "...HHHHHHHH...",
+  "..HHHHHHHHHH..",
+  "..HHSSSSSSHH..",
+  "..HSSSSSSSSH..",
+  "..SSEWSSEWSS..",
+  "..SSEESSEESS..",
+  "..SCSSMMSSCS..",
+  "...SSSSSSSS...",
+  "....TTTTTT....",
+  "...TTTTTTTT...",
+  "..TTTTTTTTTT..",
+  "..TTTTTTTTTT..",
+  "..TTTTTTTTTT..",
+  "..SDTTTTTTDS..",
+  "....DDDDDD....",
+  "....PPPPPP....",
+  "....PP..PP....",
+  "....PP..PP....",
+  "...KKK..KKK..."
 ];
-// 여성 캐릭터: 어깨까지 내려오는 긴 머리 + 리본
+// 여성 캐릭터: 어깨까지 내려오는 긴 머리 + 리본 + 치마
 const SPRITE_F = [
-  "....HHHHRR..",
-  "..HHHHHHRR..",
-  ".HHHHHHHHHH.",
-  "HHHSSSSSSHHH",
-  "HHSESSSSESHH",
-  "HHSESSSSESHH",
-  "HSCSSMMSSCSH",
-  "HHSSSSSSSSHH",
-  "HH.TTTTTT.HH",
-  "H.TTTTTTTT.H",
-  ".TTTTTTTTTT.",
-  ".TTTTTTTTTT.",
-  ".TTTTTTTTTT.",
-  ".TTTTTTTTTT.",
-  ".DTTTTTTTTD.",
-  "..DDDDDDDD.."
+  "....HHHHHHRR..",
+  "...HHHHHHHHRR.",
+  "..HHHHHHHHHH..",
+  ".HHHSSSSSSHHH.",
+  ".HHSSSSSSSSHH.",
+  ".HSSEWSSEWSSH.",
+  ".HSSEESSEESSH.",
+  ".HSCSSMMSSCSH.",
+  ".HHSSSSSSSSHH.",
+  ".HH.TTTTTT.HH.",
+  ".H.TTTTTTTT.H.",
+  "..TTTTTTTTTT..",
+  "..TTTTTTTTTT..",
+  "..SDTTTTTTDS..",
+  "...DDDDDDDD...",
+  "..TTTTTTTTTT..",
+  ".TTTTTTTTTTTT.",
+  "....SS..SS....",
+  "....SS..SS....",
+  "...KKK..KKK..."
 ];
 const SW = SPRITE[0].length + 2, SH = SPRITE.length + 2;   // 테두리 1칸씩
 const shade = (hex, f) => "#" + [1, 3, 5].map((i) => Math.round(parseInt(hex.slice(i, i + 2), 16) * f).toString(16).padStart(2, "0")).join("");
@@ -456,7 +490,7 @@ export function personHtml(id, name, teamKey, mode = "idle", extra = "") {
   const SPR = GENDERS[id] === "f" ? SPRITE_F : SPRITE;
   const color = GENDER && GENDERS[id] === "f" ? "#E0A82E" : info?.color || "#888888";   // BOA: 남자 보라, 여자 금색
   const h = hash(id);
-  const pal = { H: HAIRS[(h >> 3) % HAIRS.length], S: SKINS[h % SKINS.length], E: "#1D2433", C: "#F28C8C", M: "#8A3B22", T: color, D: shade(color, 0.72) , R: "#E2574C"};
+  const pal = { H: HAIRS[(h >> 3) % HAIRS.length], S: SKINS[h % SKINS.length], E: "#1D2433", C: "#F28C8C", M: "#8A3B22", T: color, D: shade(color, 0.72), R: "#E2574C", W: "#FFFFFF", P: "#2E3A55", K: "#3A2A22" };
   const filled = (x, y) => y >= 0 && y < SPR.length && x >= 0 && x < SPR[0].length && SPR[y][x] !== ".";
   // 같은 색이 가로로 이어지는 칸은 사각형 하나로 합쳐서 그려요 (화면이 덜 무거워짐)
   let rects = "";
@@ -479,8 +513,59 @@ export function personHtml(id, name, teamKey, mode = "idle", extra = "") {
   return `<div class="person ${mode}" data-id="${esc(id)}" ${extra}>
     ${crown}<div class="tag" style="--c:${color}">${esc(name)}</div>
     <svg viewBox="0 0 ${SW} ${SH}" shape-rendering="crispEdges" aria-hidden="true"><g class="bd">${rects}
-      <text x="${SW / 2}" y="14.6" text-anchor="middle" font-size="4.4" font-family="Galmuri11B, Galmuri11, monospace" fill="#fff">${letter}</text>
+      <text x="${SW / 2}" y="15.4" text-anchor="middle" font-size="3.6" font-family="Galmuri11B, Galmuri11, monospace" fill="#fff">${letter}</text>
     </g></svg></div>`;
+}
+
+
+// 캔버스에 같은 3등신 캐릭터 그리기 (썰매 게임). rows: 위에서부터 몇 줄까지 (앉은 모습은 몸통까지만)
+const sprCache = new Map();
+export function spriteCanvas(id, teamKey, rows = 99) {
+  const key = id + "|" + teamKey + "|" + rows + "|" + (GENDERS[id] || "");
+  if (sprCache.has(key)) return sprCache.get(key);
+  const info = infoOf(teamKey);
+  const SPR = (GENDERS[id] === "f" ? SPRITE_F : SPRITE).slice(0, rows);
+  const color = GENDER && GENDERS[id] === "f" ? "#E0A82E" : info?.color || "#888888";
+  const h = hash(id);
+  const pal = { H: HAIRS[(h >> 3) % HAIRS.length], S: SKINS[h % SKINS.length], E: "#1D2433", C: "#F28C8C", M: "#8A3B22", T: color, D: shade(color, 0.72), R: "#E2574C", W: "#FFFFFF", P: "#2E3A55", K: "#3A2A22" };
+  const w = SPR[0].length + 2, hgt = SPR.length + 2;
+  const c = document.createElement("canvas"); c.width = w; c.height = hgt;
+  const g = c.getContext("2d");
+  const filled = (x, y) => y >= 0 && y < SPR.length && x >= 0 && x < SPR[0].length && SPR[y][x] !== ".";
+  for (let y = -1; y <= SPR.length; y++) for (let x = -1; x <= SPR[0].length; x++) {
+    let f = null;
+    if (filled(x, y)) f = pal[SPR[y][x]];
+    else if (filled(x - 1, y) || filled(x + 1, y) || filled(x, y - 1) || filled(x, y + 1)) f = "#1D2433";
+    if (f) { g.fillStyle = f; g.fillRect(x + 1, y + 1, 1, 1); }
+  }
+  sprCache.set(key, c);
+  return c;
+}
+
+
+// 썰매 게임 그림 (픽셀 느낌, 캔버스). u = 픽셀 한 칸 크기, (x, y) = 바닥 가운데
+const PIX = {
+  tree: ["....W....", "...WGW...", "..GGGGG..", "...GGG...", "..WGGGW..", ".GGGGGGG.", "..GGGGG..", ".WGGGGGW.", "GGGGGGGGG", "....B....", "....B...."],
+  rock: ["..LLLL...", ".LLLLLL..", "LLWLLLLL.", "LLLLLLDLL", ".DLLLLDD.", "..DDDDD.."],
+  gift: ["..Y.Y..", "...Y...", "RRRYRRR", "RRRYRRR", "YYYYYYY", "RRRYRRR", "RRRYRRR"]
+};
+const PIXPAL = { W: "#FFFFFF", G: "#2F7D4A", B: "#6B4A2F", L: "#9AA3B5", D: "#6B7489", R: "#E2574C", Y: "#FFD84A" };
+export function drawSledObj(g, type, x, y, u) {
+  const m = PIX[type]; const w = m[0].length, h = m.length;
+  const x0 = Math.round(x - (w * u) / 2), y0 = Math.round(y - h * u);
+  g.fillStyle = "rgba(60,90,140,.22)"; g.fillRect(x0 + u, y0 + (h - 0.6) * u, (w - 1) * u, u);   // 그림자
+  for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) { const ch = m[r][c]; if (ch === ".") continue; g.fillStyle = PIXPAL[ch]; g.fillRect(x0 + c * u, y0 + r * u, Math.ceil(u), Math.ceil(u)); }
+}
+// 썰매 + 앉은 캐릭터. tilt = 기울기(라디안), 캐릭터는 머리~몸통(14줄)만
+export function drawSled(g, rider, x, y, u, tilt = 0) {
+  g.save(); g.translate(x, y); g.rotate(tilt);
+  g.fillStyle = "rgba(60,90,140,.25)"; g.fillRect(-7 * u, -0.5 * u, 14 * u, 1.4 * u);
+  if (rider) g.drawImage(rider, -rider.width * u / 2, -rider.height * u - 1.2 * u, rider.width * u, rider.height * u);
+  g.fillStyle = "#1D2433"; g.fillRect(-7.5 * u, -3.4 * u, 15 * u, 3 * u);
+  g.fillStyle = "#E2574C"; g.fillRect(-6.5 * u, -2.9 * u, 13 * u, 2 * u);
+  g.fillStyle = "#FF8A7A"; g.fillRect(-6.5 * u, -2.9 * u, 13 * u, 0.7 * u);
+  g.fillStyle = "#1D2433"; g.fillRect(-7 * u, -0.6 * u, 14 * u, 0.8 * u); g.fillRect(6.6 * u, -2.2 * u, 0.9 * u, 2 * u); g.fillRect(-7.5 * u, -2.2 * u, 0.9 * u, 2 * u);
+  g.restore();
 }
 
 // ---------- 결과 계산 ----------
@@ -768,6 +853,12 @@ export function howtoOf(key) {
       ["⭐", `두더지 <b>+${MOLE_PTS.mole}</b> · 황금 두더지 <b>+${MOLE_PTS.gold}</b> · 폭탄은 누르면 <b>${MOLE_PTS.bomb}</b>`],
       ["⏱️", `${MOLE.sec}초 동안! 큰 화면에 실시간 순위가 나와요`]
     ] },
+    sled: { icon: "🛷", steps: [
+      ["🏔️", "모두 <b>똑같은 눈썰매 코스</b>를 각자 휴대폰에서 동시에 내려가요"],
+      ["👈👉", "<b>왼쪽 · 오른쪽</b> 버튼(또는 화면 왼쪽·오른쪽 터치)으로 줄을 바꿔 피해요"],
+      ["🌲", "나무·바위에 부딪히면 <b>쿵!</b> 잠깐 멈춰요 · 🎁 선물을 먹으면 <b>부스트!</b>"],
+      ["⏱️", `${SLED.sec}초 동안 <b>가장 멀리 내려간 사람</b>이 1위 · 큰 화면에 실시간 순위`]
+    ], win: "가장 멀리(m) 내려간 사람이 1위!" },
     balloon: { icon: "🎈", steps: [
       ["👆", `${BALLOON.sec}초 동안 화면을 누를 때마다 풍선이 <b>커져요</b>`],
       ["✋", "원하는 크기에서 <b>멈춤</b>! 그 크기(%)가 내 점수"],

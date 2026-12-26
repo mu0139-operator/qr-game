@@ -7,12 +7,13 @@ import {
   VARIANT, ROLE_LABEL, TEAM_WORD, rolePtsText, SOLO, GAME_ORDER, GAME_SPARE, staffPodium, computeOverallSolo,
   TITLE_FULL, HIDE_COUNTS, SEC10_FIXED, GAME_SECTIONS, FINAL, PRELIM, GAME_NAMES, isRaceKey, raceDef, qualifiers,
   MOLE, MOLE_PTS, moleSchedule, moleResults, MOLE_SVG, GOLD_SVG, BOMB_SVG, howtoOf, howtoHtml,
+  SLED, sledResults, spriteCanvas, drawSledObj, drawSled,
   BALLOON, balloonScore, balloonResults, BALLOON_SVG, TUG, TUG_SIDES, tugPos
 , GENDER, setGenders
-} from "./common.js?v=2612211349";
-import { ROOM_CODE } from "./firebase-config.js?v=2612211349";
-import { APP_VERSION, reloadIfOutdated } from "./common.js?v=2612211349";
-import { sfx, isMuted, setMuted, bgm } from "./sound.js?v=2612211349";
+} from "./common.js?v=2612261139";
+import { ROOM_CODE } from "./firebase-config.js?v=2612261139";
+import { APP_VERSION, reloadIfOutdated } from "./common.js?v=2612261139";
+import { sfx, isMuted, setMuted, bgm } from "./sound.js?v=2612261139";
 
 const $ = (q) => document.querySelector(q);
 const app = $("#app"), controls = $("#controls"), cdEl = $("#cd");
@@ -60,6 +61,7 @@ db.listen("race", (v) => {
   raceFrame = requestAnimationFrame(() => { raceFrame = 0; render(); updateRace(); checkEnd(); });
 });
 db.listen("mole/score", (v) => { S.moleScore = v || {}; });
+db.listen("sled/dist", (v) => { S.sledDist = v || {}; });
 db.listen("balloon", (v) => { S.balloon = v || {}; });     // 풍선 크기 (진행 화면만 구독)
 db.listen("tug/taps", (v) => { S.tugTaps = v || {}; });    // 줄다리기 걸음 수 (진행 화면만 구독)   // 두더지 점수는 따로 (휴대폰들은 구독 안 함)
 db.listen("game", (v) => { S.game = v || {}; if (S.state.phase === "game") { render(); view?.update?.(); } });
@@ -228,6 +230,7 @@ function gameOrder() {
     { key: "sec10", icon: "⏱️", name: "10초 맞히기", run: () => startGame("sec10") },
     { key: "rpss", icon: "🤖", name: "가위바위보 서바이벌", solo: !SOLO, run: () => startGame("rpss") },
     { key: "mole", icon: "🔨", name: "두더지 잡기", run: () => startGame("mole") },
+    { key: "sled", icon: "🛷", name: "눈썰매 레이스", run: () => startGame("sled") },
     { key: "balloon", icon: "🎈", name: "풍선 터뜨리기", run: () => startGame("balloon") },
     { key: "tug", icon: "🪢", name: "줄다리기", run: () => startGame("tug") }
   ];
@@ -239,7 +242,7 @@ function gameOrder() {
     return { ...g, icon: nm?.icon || (d ? (d.mode === "shake" ? "📳" : d.final ? "🏆" : "🏃") : g.icon), name: nm?.list || d?.list || g.name, solo: nm ? false : g.solo };
   }).filter(Boolean);
   const main = GAME_SECTIONS ? GAME_SECTIONS.flatMap((sec) => pick(sec.keys).map((g) => ({ ...g, sec: sec.title })))
-    : GAME_ORDER ? pick(GAME_ORDER) : all.filter((g) => !["race-shake", "mole", "balloon", "tug"].includes(g.key));
+    : GAME_ORDER ? pick(GAME_ORDER) : all.filter((g) => !["race-shake", "mole", "sled", "balloon", "tug"].includes(g.key));
   const spare = pick(GAME_SPARE).map((g) => ({ ...g, spare: true }));
   return [...main, ...spare];
 }
@@ -324,9 +327,14 @@ function finalPickView() {
 }
 
 let raceTimer = null, finCount = 0, trackW = 1000, lastX = {};
+// 달리기 연출: 움직이면 흙먼지(.moving), 빠르면 속도선 + 몸 앞으로 기울이기(.fast)
+const moveAt = {}, speed = {};
 const moveRunner = (el, pid, pct) => {
   const x = Math.round((pct / 100) * trackW);
   if (lastX[pid] === x) return;   // 같은 자리면 다시 그리지 않음
+  const now = performance.now();
+  if (lastX[pid] != null && moveAt[pid]) speed[pid] = (x - lastX[pid]) / Math.max(30, now - moveAt[pid]) / Math.max(1, trackW) * 1000;   // 초당 트랙 비율
+  moveAt[pid] = now;
   lastX[pid] = x;
   el.style.transform = `translate(calc(${x}px - 62%), -100%)`;
 };
@@ -348,7 +356,7 @@ function raceView() {
   const rf = Math.max(10, Math.min(n <= 6 ? 24 : 15, rw * 0.22));
   track.style.setProperty("--rw", `${rw}px`);
   track.style.setProperty("--rf", `${rf}px`);
-  const bodyH = rw * (18 / 14) + rf * 1.6 + 10;
+  const bodyH = rw * (22 / 16) + rf * 1.6 + 10;
   const top = bodyH + 8, bottom = H - 10;
   const hsh = (x) => [...x].reduce((a, c) => (a * 33 + c.charCodeAt(0)) >>> 0, 5381);
   const order = [...roster].sort((a, b) => hsh(a) - hsh(b));
@@ -358,7 +366,7 @@ function raceView() {
     const jitter = ((hsh(pid + "y") % 100) / 100 - 0.5) * Math.min(14, (bottom - top) / n);
     const y = Math.round(top + frac * (bottom - top) + jitter);
     track.insertAdjacentHTML("beforeend",
-      `<div class="runner" id="r-${CSS.escape(pid)}" style="top:${y}px;z-index:${10 + y}">${personHtml(pid, p.name, p.team, "idle")}</div>`);
+      `<div class="runner" id="r-${CSS.escape(pid)}" style="top:${y}px;z-index:${10 + y}"><i class="streak"></i><i class="dust"></i>${personHtml(pid, p.name, p.team, "idle")}</div>`);
   });
   trackW = track.clientWidth;
   lastX = {};
@@ -387,6 +395,13 @@ function countdown(startAt, goLabel) {
 
 function raceTick() {
   if (S.state.phase !== "race") { clearInterval(raceTimer); cdEl.innerHTML = ""; return; }
+  const now = performance.now();
+  document.querySelectorAll("#track .runner").forEach((r) => {
+    const pid = r.id.slice(2), fin = r.classList.contains("fin");
+    const moving = !fin && now - (moveAt[pid] || 0) < 450, fast = moving && (speed[pid] || 0) > 0.09;
+    if (r.classList.contains("moving") !== moving) r.classList.toggle("moving", moving);
+    if (r.classList.contains("fast") !== fast) r.classList.toggle("fast", fast);
+  });
   const left = countdown(S.state.startAt, "출발!");
   const el = $("#clk");
   if (el) el.textContent = fmt(Math.max(0, -left)).replace("초", "");
@@ -437,7 +452,7 @@ async function endRace() {
 // ---------- 라운드형 게임 공통 ----------
 async function startGame(game, mode = null) {
   const id = String(Date.now());
-  const st = ["sec10", "mole", "balloon", "tug"].includes(game)
+  const st = ["sec10", "mole", "sled", "balloon", "tug"].includes(game)
     ? { phase: "game", game, id, round: 1, step: "setup" }
     : { phase: "game", game, mode, id, round: 1, step: "pick", endAt: db.now() + GAMES[game].sec * 1000 };
   const g = { id, game, mode };
@@ -475,6 +490,7 @@ const header = (extra = "") => {
 function gameView() {
   const st = S.state;
   if (st.game === "mole") return st.step === "setup" ? moleSetupView() : moleRunView();
+  if (st.game === "sled") return st.step === "setup" ? sledSetupView() : sledRunView();
   if (st.game === "balloon") return st.step === "setup" ? balloonSetupView() : st.step === "run" ? balloonRunView() : balloonRevealView();
   if (st.game === "tug") return st.step === "setup" ? tugSetupView() : tugRunView();
   if (st.game === "sec10") return st.step === "setup" ? secSetupView() : st.step === "run" ? secRunView() : secRevealView();
@@ -841,6 +857,109 @@ function moleRunView() {
   return {};
 }
 
+// ---------- 눈썰매 레이스 (진행 화면) ----------
+const sledHeader = () => `<div class="race-top"><h1>${GAMES.sled.icon} ${esc(GAMES.sled.name)}</h1><span class="sp"></span><span class="clock" id="clk"></span></div>`;
+function sledSetupView() {
+  app.innerHTML = `<div class="rps">${sledHeader()}
+    <div class="sec-run mole-intro"><p class="pxtext rps-big">🛷 준비되면 출발!</p>
+      <p class="pxbox rps-pts">휴대폰을 세로로 잡고 <b>◀ ▶</b> 버튼에 손가락을 올려 두세요<br>${SLED.sec}초 동안 가장 멀리 내려간 사람이 1위!</p></div></div>`;
+  setControls([
+    { label: "로비로 (중단)", cls: "ghost", on: () => db.update("", { state: { phase: "lobby" } }) },
+    { label: "🛷 출발!", cls: "gold", on: startSledRun }
+  ]);
+  sfx.start();
+  return {};
+}
+async function startSledRun() {
+  const st = S.state, startAt = db.now() + 4000;
+  await db.update("", { sled: null, state: { ...st, step: "run", seed: Math.floor(Math.random() * 2 ** 31), startAt, endAt: startAt + SLED.sec * 1000 } });
+}
+let sledFinishing = false;
+async function finishSled() {
+  if (sledFinishing) return;
+  sledFinishing = true;
+  const results = sledResults(S.players, S.sledDist);
+  await db.update("", { results, "history/sled": historyEntry(results), "played/sled": true, state: { phase: "result", id: S.state.id } });
+  sledFinishing = false;
+}
+// 옆에서 본 비탈길: 상위 8명이 각자 자기 줄에서 내려가요. 1등과의 거리 차이만큼 뒤에 서요
+function sledRunView() {
+  const st = S.state;
+  app.innerHTML = `<div class="rps">${sledHeader()}
+    <div class="sled-tv"><canvas id="sledtv" class="sled-tv-cv pxbox"></canvas>
+      <div class="mole-board pxbox"><div class="order-title">실시간 순위</div><div id="lb"></div><div class="muted" id="lbn"></div></div></div>
+    <div class="mole-cd pxtext" id="mcd"></div></div>`;
+  const cv = $("#sledtv"), dpr = Math.min(2, window.devicePixelRatio || 1);
+  const rect = cv.getBoundingClientRect();
+  const W = Math.round(rect.width), H = Math.round(rect.height);
+  cv.width = W * dpr; cv.height = H * dpr;
+  const g = cv.getContext("2d"); g.imageSmoothingEnabled = false;
+  const disp = {}, parts = [];
+  let lastLb = "", lastT = performance.now(), leadDisp = 0;
+  const ang = Math.atan2(H * 0.34, W * 0.9);
+  const at = (s, lane) => [W * (0.05 + 0.9 * s), H * (0.2 + 0.34 * s) + lane * H * 0.074];
+  const u = Math.max(2, W / 380);
+  let SPAN = 60;                                     // 화면 왼쪽 끝 ~ 1등 사이 거리(m): 꼴찌까지 다 보이게 늘었다 줄었다
+  const draw = (now) => {
+    if (!document.body.contains(cv)) return;
+    const dt = Math.min(0.05, (now - lastT) / 1000); lastT = now;
+    const el = db.now() - st.startAt;
+    const cd = $("#mcd");
+    if (cd) { cd.textContent = el < 0 ? Math.ceil(-el / 1000) : el < 700 ? "출발!" : ""; cd.style.display = cd.textContent ? "" : "none"; }
+    const clk = $("#clk");
+    if (clk) clk.textContent = el < 0 ? "" : `${Math.max(0, Math.ceil((SLED.sec * 1000 - el) / 1000))}초`;
+    const rows = sledResults(S.players, S.sledDist).ranking;
+    rows.forEach((r) => { disp[r.pid] = disp[r.pid] == null ? r.pts : disp[r.pid] + ((S.sledDist?.[r.pid] ?? r.pts) - disp[r.pid]) * Math.min(1, dt * 4); });
+    const top = rows.slice(0, 8);
+    const lead = top.length ? Math.max(...top.map((r) => disp[r.pid])) : 0;
+    leadDisp += (lead - leadDisp) * Math.min(1, dt * 4);
+    const tail = top.length ? Math.min(...top.map((r) => disp[r.pid])) : 0;
+    SPAN += (Math.max(60, (leadDisp - tail) / 0.8 + 10) - SPAN) * Math.min(1, dt * 2);
+    // 하늘 + 먼 산
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const sky = g.createLinearGradient(0, 0, 0, H); sky.addColorStop(0, "#9CC4F0"); sky.addColorStop(0.55, "#E6F1FF"); g.fillStyle = sky; g.fillRect(0, 0, W, H);
+    g.fillStyle = "#C9DBF2";
+    [[0, .32], [.18, .12], [.35, .3], [.55, .08], [.75, .28], [.92, .14], [1.1, .3]].reduce((p, q) => { g.beginPath(); g.moveTo(p[0] * W, p[1] * H + H * .12); g.lineTo(q[0] * W, q[1] * H + H * .12); g.lineTo(q[0] * W, H); g.lineTo(p[0] * W, H); g.fill(); return q; });
+    // 비탈길 (흰 눈)
+    g.fillStyle = "#FAFCFF"; g.beginPath(); const [ax, ay] = at(-0.1, -1.2), [bx, by] = at(1.1, -1.2); g.moveTo(ax, ay); g.lineTo(bx, by); g.lineTo(W, H); g.lineTo(0, H); g.fill();
+    g.strokeStyle = "#DCE7F7"; g.lineWidth = 2;
+    for (let l = 0; l <= 8; l++) { const [x1, y1] = at(-0.1, l - 0.5), [x2, y2] = at(1.1, l - 0.5); g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); }
+    // 지나가는 나무 (1등 속도로 흘러가서 속도감)
+    for (let k = Math.floor((leadDisp - SPAN) / 12) * 12; k < leadDisp + 30; k += 12) {
+      const s = 0.85 - (leadDisp - k) / SPAN;
+      const [tx, ty] = at(s, -1.6); drawSledObj(g, "tree", tx, ty, u * 1.3);
+      const [bx2, by2] = at(s + 0.05, 8.4); drawSledObj(g, (k / 12) % 3 ? "tree" : "rock", bx2, by2, u * 1.5);
+    }
+    // 썰매들
+    top.forEach((r, lane) => {
+      const s = Math.max(0.02, Math.min(0.85, 0.85 - (leadDisp - disp[r.pid]) / SPAN));
+      const [x, y] = at(s, lane);
+      if (el >= 0 && el < SLED.sec * 1000) for (let i = 0; i < 2; i++) parts.push({ x: x - Math.cos(ang) * 8 * u, y: y - Math.sin(ang) * 8 * u, vx: -40 - Math.random() * 80, vy: -20 - Math.random() * 50, life: 0.45, s: 2 + Math.random() * 3 });
+      drawSled(g, spriteCanvas(r.pid, r.team, 14), x, y, u, ang);
+      g.font = `bold ${Math.round(u * 6)}px Galmuri11B, monospace`; g.textAlign = "center";
+      const tag = `${r.rank}. ${r.name}`, tw = g.measureText(tag).width + 12, tyy = y - 22 * u;
+      g.fillStyle = "#1D2433"; g.fillRect(x - tw / 2, tyy - u * 6, tw, u * 7.5);
+      g.fillStyle = r.rank === 1 ? "#FFD84A" : "#FFFFFF"; g.fillText(tag, x, tyy);
+    });
+    for (let i = parts.length - 1; i >= 0; i--) { const p = parts[i]; if ((p.life -= dt) <= 0) { parts.splice(i, 1); continue; } p.x += p.vx * dt; p.y += p.vy * dt; g.globalAlpha = Math.min(1, p.life * 3); g.fillStyle = i % 3 ? "#FFFFFF" : "#CFE0F7"; g.fillRect(p.x, p.y, p.s, p.s); }
+    g.globalAlpha = 1;
+    if (!top.length) { g.fillStyle = "#1D2433"; g.font = `bold ${Math.round(W / 34)}px Galmuri11B, monospace`; g.textAlign = "center"; g.fillText(el < 0 ? "곧 출발해요!" : "기록을 기다리는 중…", W / 2, H * 0.2); }
+    const key = rows.slice(0, 8).map((r) => r.pid + r.pts).join();
+    if (key !== lastLb) {
+      lastLb = key;
+      $("#lb").innerHTML = rows.slice(0, 8).map((r) => `<div class="sb-row big" style="--c:${(TEAMS[r.team] || ROLES[r.team])?.color || "#999"}"><span>${r.rank}. ${esc(r.name)}</span><b>${r.pts}m</b></div>`).join("") || `<p class="muted">기록을 기다리는 중…</p>`;
+      $("#lbn").textContent = rows.length ? `참가 ${rows.length}명` : "";
+    }
+    requestAnimationFrame(draw);
+  };
+  requestAnimationFrame(draw);
+  setControls([
+    { label: "로비로 (중단)", cls: "ghost", on: () => db.update("", { state: { phase: "lobby" } }) },
+    { label: "지금 끝내고 결과", cls: "red", on: finishSled }
+  ]);
+  return {};
+}
+
 // ---------- 풍선 터뜨리기 (진행 화면) ----------
 const gameHeader = (game, extra = "") => `<div class="race-top"><h1>${GAMES[game].icon} ${esc(GAMES[game].name)}</h1><span class="sp"></span><span class="done">${extra}</span><span class="clock" id="clk"></span></div>`;
 function balloonSetupView() {
@@ -1044,6 +1163,7 @@ setInterval(() => {
   view?.tick?.();
   const st = S.state;
   if (st.game === "mole" && st.step === "run" && db.now() > st.endAt + 1800) finishMole();
+  else if (st.game === "sled" && st.step === "run" && db.now() > st.endAt + 1800) finishSled();
   else if (st.game === "balloon" && st.step === "run" && db.now() > st.endAt + 1500) revealBalloon();
   else if (st.game === "rpss" && st.step === "pick" && db.now() > st.endAt + 600) revealSurvival();
   else if (st.game !== "sec10" && st.game !== "rpss" && st.step === "pick" && db.now() > st.endAt + 600) revealRound();
@@ -1224,7 +1344,7 @@ function podiumResultView(R) {
   const rows = staffPodium(R);
   const groups = groupBy(rows.filter((r) => r.prank <= 3));
   const race = R.kind === "race";
-  const scoreOf = (r) => (race ? fmt(r.t) : `${r.pts}점`);
+  const scoreOf = (r) => (race ? fmt(r.t) : `${r.pts}${R.unit || "점"}`);
   const firsts = (groups[1] || []).map((r) => r.name);
   const head = firsts.length > 3 ? `${firsts.slice(0, 3).join(", ")} 외 ${firsts.length - 3}명` : firsts.join(", ");
   const rest = rows.filter((r) => r.prank > 3 && r.prank <= 10);

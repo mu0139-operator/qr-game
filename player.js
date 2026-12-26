@@ -7,12 +7,13 @@ import {
   TITLE_FULL, SEC10_FIXED, RANK_PTS, FINAL, PRELIM, qualifiers
 ,
   MOLE, MOLE_PTS, moleSchedule, MOLE_SVG, GOLD_SVG, BOMB_SVG, howtoOf, howtoHtml,
+  SLED, sledCourse, spriteCanvas, drawSledObj, drawSled,
   BALLOON, balloonScore, BALLOON_SVG, TUG, TUG_SIDES
 , GENDER, setGenders
-} from "./common.js?v=2612211349";
+} from "./common.js?v=2612261139";
 const raceName = () => S.race.title || "100M 달리기";
-import { sfx } from "./sound.js?v=2612211349";
-import { reloadIfOutdated } from "./common.js?v=2612211349";
+import { sfx } from "./sound.js?v=2612261139";
+import { reloadIfOutdated } from "./common.js?v=2612261139";
 
 const app = document.getElementById("app");
 let pid = store("pid");
@@ -413,6 +414,128 @@ function moleView() {
   loop();
 }
 
+// ---------- 눈썰매 레이스 ----------
+// 같은 seed = 같은 코스. 휴대폰마다 직접 계산하고, 간 거리만 sled/dist/<pid>에 0.25초마다 올려요
+// (릴스 팁 그대로 하나씩: 관성 있는 줄 바꾸기 · 몸 기울기 · 눈보라 · 썰매 자국 · 속도선 · 카메라가 살짝 늦게 따라오기 · 부딪히면 화면 흔들림)
+let sledState = null, sledTimer = null, sledRaf = 0;
+function sledView() {
+  const st = S.state, m = me();
+  if (st.step !== "run") {
+    return shell(`<p class="big pxtext" style="font-size:40px">🛷 눈썰매 레이스</p>
+      <div class="card pxbox"><p class="msg">${SLED.sec}초 동안 가장 멀리 내려가요!</p>
+        <p class="muted">왼쪽·오른쪽으로 나무와 바위를 피하고 🎁를 먹으면 부스트!<br>곧 시작해요. 화면을 보고 기다려 주세요!</p></div>`);
+  }
+  if (!sledState || sledState.id !== st.id || sledState.seed !== st.seed) {
+    sledState = { id: st.id, seed: st.seed, d: 0, v: 0, lane: 1, x: null, camX: 0, crashUntil: 0, boostUntil: 0, hit: new Set(), parts: [], trail: [], floats: [], shake: 0, sent: null, course: sledCourse(st.seed) };
+    db.get(`sled/dist/${pid}`).then((v) => { if (typeof v === "number" && sledState.sent == null && v > sledState.d) { sledState.d = v; sledState.sent = v; } });
+  }
+  const ss = sledState;
+  shell(`<div class="mole-top"><span class="pxtext" id="sdd">0m</span><span class="pxtext" id="sdt"></span></div>
+    <canvas id="sledc" class="sled-cv"></canvas>
+    <div class="sled-pads"><button class="sled-pad" id="sdl">◀</button><button class="sled-pad" id="sdr">▶</button></div>
+    <div class="mole-cd pxtext" id="mcd"></div>
+    <div class="card pxbox" id="send" style="display:none"><p class="msg" id="sendt"></p><p class="muted">결과 발표를 기다려 주세요!</p></div>`);
+  const cv = $("sledc"), dpr = Math.min(2, window.devicePixelRatio || 1);
+  const W = Math.min(window.innerWidth - 24, 460), H = Math.round(Math.min(W * 1.2, window.innerHeight * 0.58));
+  cv.style.width = W + "px"; cv.style.height = H + "px"; cv.width = W * dpr; cv.height = H * dpr;
+  const g = cv.getContext("2d"); g.imageSmoothingEnabled = false;
+  const laneW = W / 3.3, laneX = (l) => W / 2 + (l - 1) * laneW, ppm = H / 24, py = H * 0.3, u = W / 52;
+  if (ss.x == null) ss.x = laneX(ss.lane);
+  const rider = spriteCanvas(pid, m?.team || "", 14);
+  const total = SLED.sec * 1000;
+  const steer = (dir) => {
+    const el = db.now() - st.startAt;
+    if (el < 0 || el > total) return;
+    const nl = Math.max(0, Math.min(2, ss.lane + dir));
+    if (nl === ss.lane) return;
+    ss.lane = nl; navigator.vibrate?.(8);
+    for (let i = 0; i < 10; i++) ss.parts.push({ x: ss.x, y: py, vx: -dir * (40 + Math.random() * 90), vy: -30 - Math.random() * 60, life: 0.5, c: Math.random() < 0.5 ? "#FFFFFF" : "#D7E8FA", s: 2 + Math.random() * 3 });
+  };
+  const bind = (el, dir) => el.addEventListener("pointerdown", (e) => { e.preventDefault(); steer(dir); });
+  bind($("sdl"), -1); bind($("sdr"), 1);
+  cv.addEventListener("pointerdown", (e) => { e.preventDefault(); const r = cv.getBoundingClientRect(); steer(e.clientX - r.left < r.width / 2 ? -1 : 1); });
+  window.onkeydown = (e) => { if (e.key === "ArrowLeft") steer(-1); if (e.key === "ArrowRight") steer(1); };
+  let last = performance.now();
+  const frame = (now) => {
+    if (!document.body.contains(cv) || S.state.id !== ss.id) { cancelAnimationFrame(sledRaf); return; }
+    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    const el = db.now() - st.startAt, t = db.now();
+    const running = el >= 0 && el < total;
+    const cd = $("mcd");
+    cd.textContent = el < 0 ? Math.ceil(-el / 1000) : el < 600 ? "출발!" : ""; cd.style.display = cd.textContent ? "" : "none";
+    if (el < 0) cdSound(-el);
+    if (running) {
+      const crashed = t < ss.crashUntil, boost = t < ss.boostUntil;
+      let target = SLED.vMin + (SLED.vMax - SLED.vMin) * Math.min(1, el / 20000);
+      if (boost) target *= 1.4;
+      if (crashed) target = 1.2;
+      ss.v += (target - ss.v) * Math.min(1, dt * (crashed ? 8 : 1.8));
+      ss.d += ss.v * dt;
+      ss.x += (laneX(ss.lane) - ss.x) * (1 - Math.exp(-dt * 9));   // 관성: 바로 안 가고 미끄러지듯
+      const lf = (ss.x - W / 2) / laneW + 1;
+      for (const o of ss.course) {
+        if (o.y > ss.d + 1.2) break;
+        if (o.y < ss.d - 0.8 || ss.hit.has(o.i) || Math.abs(lf - o.lane) > 0.5) continue;
+        ss.hit.add(o.i);
+        if (o.type === "gift") { ss.boostUntil = t + SLED.boostMs; ss.floats.push({ x: ss.x, y: py - 30, txt: "부스트!", c: "#FFD84A", life: 0.9 }); sfx.join(); navigator.vibrate?.(30); }
+        else if (!crashed) { ss.crashUntil = t + SLED.crashMs; ss.shake = 10; ss.floats.push({ x: ss.x, y: py - 30, txt: "쿵!", c: "#E2574C", life: 0.9 }); sfx.lose(); navigator.vibrate?.(150); }
+      }
+      // 눈보라: 빠를수록 많이
+      const n = Math.round(ss.v / 6);
+      for (let i = 0; i < n; i++) ss.parts.push({ x: ss.x + (Math.random() - 0.5) * 12 * u, y: py - u, vx: (Math.random() - 0.5) * 60, vy: -ss.v * ppm * (0.4 + Math.random() * 0.4), life: 0.35 + Math.random() * 0.25, c: Math.random() < 0.6 ? "#FFFFFF" : "#D7E8FA", s: 1.5 + Math.random() * 2.5 });
+      ss.trail.push({ d: ss.d, x: ss.x }); if (ss.trail.length > 90) ss.trail.shift();
+    }
+    ss.camX += ((ss.x - W / 2) * 0.35 - ss.camX) * (1 - Math.exp(-dt * 3));   // 카메라가 살짝 늦게 따라와요
+    ss.shake *= Math.pow(0.02, dt);
+    // ---- 그리기 ----
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.fillStyle = "#F4F8FF"; g.fillRect(0, 0, W, H);
+    const sx = -ss.camX + (Math.random() - 0.5) * ss.shake, sy = (Math.random() - 0.5) * ss.shake;
+    g.translate(sx, sy);
+    // 눈 결 (거리 따라 위로 흘러가요)
+    g.fillStyle = "#E3EDFB";
+    for (let k = Math.floor(ss.d / 3) * 3; k < ss.d + 30; k += 3) { const yy = py + (k - ss.d) * ppm; g.fillRect(-W, yy, W * 3, 2); }
+    // 코스 양옆 눈더미
+    g.fillStyle = "#DCE7F7"; g.fillRect(-W, -20, W + W / 2 - 1.65 * laneW, H + 40);
+    g.fillRect(W / 2 + 1.65 * laneW, -20, W * 2, H + 40);
+    // 썰매 자국
+    g.strokeStyle = "rgba(150,180,225,.7)"; g.lineWidth = Math.max(1.5, u * 0.5);
+    for (const off of [-4 * u, 4 * u]) { g.beginPath(); ss.trail.forEach((p, i) => { const yy = py + (p.d - ss.d) * ppm; i ? g.lineTo(p.x + off, yy) : g.moveTo(p.x + off, yy); }); g.stroke(); }
+    const vis = ss.course.filter((o) => !(o.type === "gift" && ss.hit.has(o.i)) && o.y > ss.d - 10 && o.y < ss.d + 22);
+    const draw = (o) => drawSledObj(g, o.type, laneX(o.lane), py + (o.y - ss.d) * ppm, o.type === "gift" ? u * 0.9 : u);
+    vis.filter((o) => o.y <= ss.d).forEach(draw);
+    const crashed = t < ss.crashUntil;
+    const tilt = crashed ? Math.sin(t / 60) * 0.5 : (laneX(ss.lane) - ss.x) / laneW * 0.45;
+    drawSled(g, rider, ss.x, py + 2 * u, u, tilt);
+    vis.filter((o) => o.y > ss.d).forEach(draw);
+    // 눈보라 입자
+    ss.parts = ss.parts.filter((p) => (p.life -= dt) > 0);
+    ss.parts.forEach((p) => { p.x += p.vx * dt; p.y += p.vy * dt; g.globalAlpha = Math.min(1, p.life * 3); g.fillStyle = p.c; g.fillRect(p.x, p.y, p.s, p.s); });
+    g.globalAlpha = 1;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    // 속도선 (빠를 때만)
+    if (ss.v > 15) {
+      g.strokeStyle = `rgba(120,160,220,${Math.min(0.5, (ss.v - 15) / 16)})`; g.lineWidth = 2;
+      for (let i = 0; i < 10; i++) { const lx = ((i * 97 + Math.floor(ss.d * 7)) % W), ly = ((i * 53 + ss.d * 40) % H); g.beginPath(); g.moveTo(lx, H - ly); g.lineTo(lx, H - ly - ss.v * 2.5); g.stroke(); }
+    }
+    if (t < ss.boostUntil) { g.fillStyle = "rgba(255,216,74,.18)"; g.fillRect(0, 0, W, H); }
+    ss.floats = ss.floats.filter((f) => (f.life -= dt) > 0);
+    ss.floats.forEach((f) => { g.font = `bold ${Math.round(W / 11)}px Galmuri11B, monospace`; g.textAlign = "center"; g.lineWidth = 5; g.strokeStyle = "#1D2433"; const yy = f.y - (0.9 - f.life) * 60; g.strokeText(f.txt, f.x - ss.camX, yy); g.fillStyle = f.c; g.fillText(f.txt, f.x - ss.camX, yy); });
+    $("sdd").textContent = `${Math.round(ss.d)}m`;
+    $("sdt").textContent = el < 0 ? "" : `${Math.max(0, Math.ceil((total - el) / 1000))}초`;
+    if (el >= total) { $("send").style.display = ""; $("sendt").textContent = `끝! 내 기록 ${Math.round(ss.d)}m`; cv.style.opacity = ".55"; }
+    sledRaf = requestAnimationFrame(frame);
+  };
+  cancelAnimationFrame(sledRaf);
+  sledRaf = requestAnimationFrame(frame);
+  clearInterval(sledTimer);
+  sledTimer = setInterval(() => {
+    if (!document.body.contains(cv) || S.state.id !== ss.id) { clearInterval(sledTimer); sledTimer = null; window.onkeydown = null; return; }
+    const v = Math.round(ss.d * 10) / 10;
+    if (v !== ss.sent && db.now() - st.startAt >= 0) { ss.sent = v; db.set(`sled/dist/${pid}`, v); }
+  }, 250);
+}
+
 // ---------- 풍선 터뜨리기 ----------
 let blState = null, blTimer = null;
 function balloonView() {
@@ -527,7 +650,7 @@ function tugResultPhone(R) {
 }
 
 // ---------- 라운드형 게임 공통 ----------
-function gameView() { const st = S.state; if (st.game === "mole") return moleView(); if (st.game === "balloon") return balloonView(); if (st.game === "tug") return tugView(); if (st.game === "sec10") return st.step === "setup" ? secSetupView() : st.step === "run" ? secRunView() : secRevealView(); if (st.game === "rpss") return st.step === "reveal" ? survRevealView() : survPickView(); return st.step === "reveal" ? choiceRevealView() : choicePickView(); }
+function gameView() { const st = S.state; if (st.game === "mole") return moleView(); if (st.game === "sled") return sledView(); if (st.game === "balloon") return balloonView(); if (st.game === "tug") return tugView(); if (st.game === "sec10") return st.step === "setup" ? secSetupView() : st.step === "run" ? secRunView() : secRevealView(); if (st.game === "rpss") return st.step === "reveal" ? survRevealView() : survPickView(); return st.step === "reveal" ? choiceRevealView() : choicePickView(); }
 
 // ---------- 가위바위보 서바이벌 (개인전) ----------
 const amAlive = () => !!S.game?.alive?.[pid]; const aliveCount = () => Object.keys(S.game?.alive || {}).length; function survPickView() { const st = S.state, n = st.round, my = me(); if (!my) return; const title = `🤖 가위바위보 서바이벌 · ROUND ${n}`;

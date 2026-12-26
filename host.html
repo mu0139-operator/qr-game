@@ -10,7 +10,7 @@
 <meta property="og:description" content="큰 화면(TV) 진행용 페이지">
 <meta property="og:image" content="https://mu0139-operator.github.io/qr-game/assets/bg-sports.png">
 <link rel="preload" href="vendor/galmuri/Galmuri11-Bold.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=2612211349">
+<link rel="stylesheet" href="style.css?v=2612261139">
 <script src="vendor/qrcode.min.js"></script>
 <style>
   body { overflow: hidden; }
@@ -85,6 +85,17 @@
   .track.go .runner { transition: transform .3s linear; }
   .runner .person { --pw: var(--rw); --tf: var(--rf); }
   .runner.fin .tag { visibility: hidden; }
+  /* 달리기 연출: 흙먼지 · 속도선 · 앞으로 기울기 */
+  .runner .dust, .runner .streak { position: absolute; pointer-events: none; opacity: 0; }
+  .runner .dust { left: 12%; bottom: 0; width: 8px; height: 8px; background: #E9D7AE; box-shadow: -10px -4px 0 -1px #E9D7AE, -20px 2px 0 -2px #F2E6C9, -6px 6px 0 -2px #D8C391; }
+  .runner.moving .dust { opacity: 1; animation: dust .36s steps(3, jump-none) infinite; }
+  @keyframes dust { from { transform: translate(0, 0) scale(1); } to { transform: translate(-18px, -6px) scale(.5); opacity: .2; } }
+  .runner .streak { right: 78%; top: 38%; width: calc(var(--rw) * .9); height: 40%; background: repeating-linear-gradient(180deg, rgba(255,255,255,.85) 0 3px, transparent 3px 11px); -webkit-mask: linear-gradient(90deg, transparent, #000); mask: linear-gradient(90deg, transparent, #000); }
+  .runner.fast .streak { opacity: .8; animation: streak .2s steps(2, jump-none) infinite alternate; }
+  @keyframes streak { to { transform: translateX(-10px); opacity: .45; } }
+  .runner .person { transition: transform .25s; transform-origin: 50% 100%; }
+  .runner.fast .person { transform: rotate(8deg); }
+
   .finzone { position: absolute; top: 0; bottom: 0; left: calc(var(--f) + 16px); right: 0; background: rgba(255,255,255,.12); }
   .runner .rank { position: absolute; right: -8px; top: -6px; background: var(--gold); color: var(--ink); border: 3px solid var(--ink); font-family: "Galmuri11B", monospace; font-size: var(--rf); min-width: 1.9em; text-align: center; padding: 0 3px; z-index: 3; }
   .countdown { position: fixed; inset: 0; display: grid; place-items: center; z-index: 4; pointer-events: none; }
@@ -203,6 +214,8 @@
   .order .order-title.sec { background: #C8372D; color: #FFE27A; }
   .order > div > .order-title.sec:first-child { margin-top: -2px; }
   .mole-row { display: flex; gap: 3vw; align-items: flex-end; } .mole-row svg, .mole-row .mole-img { width: clamp(100px, 10vw, 190px); height: auto; } .mole-row .mole-img.bomb { width: clamp(80px, 8vw, 150px); }
+  .sled-tv { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 26vw); gap: 2vw; align-items: start; padding: 1.5vh 2.5vw; }
+  .sled-tv-cv { width: 100%; height: 66vh; display: block; padding: 0; image-rendering: pixelated; }
   .mole-tv { display: grid; grid-template-columns: auto 1fr; gap: 3vw; align-items: start; padding: 2vh 3vw; }
   .mole-grid { display: grid; grid-template-columns: repeat(3, 1fr); background:
       radial-gradient(circle at 25% 30%, #6CC152 0 2px, transparent 3px) 0 0 / 26px 26px,
@@ -297,6 +310,6 @@
 <button class="btn ghost" id="mute" style="position:fixed;left:16px;bottom:18px;z-index:6;font-size:14px;padding:8px 12px"></button>
 <div class="countdown" id="cd"></div>
 <canvas id="fx" style="position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:3"></canvas>
-<script type="module" src="host.js?v=2612211349"></script>
+<script type="module" src="host.js?v=2612261139"></script>
 </body>
 </html>
