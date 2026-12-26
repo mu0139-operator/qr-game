@@ -10,10 +10,10 @@ import {
   SLED, sledResults, spriteCanvas, drawSledObj, drawSled,
   BALLOON, balloonScore, balloonResults, BALLOON_SVG, TUG, TUG_SIDES, tugPos
 , GENDER, setGenders
-} from "./common.js?v=2612261139";
-import { ROOM_CODE } from "./firebase-config.js?v=2612261139";
-import { APP_VERSION, reloadIfOutdated } from "./common.js?v=2612261139";
-import { sfx, isMuted, setMuted, bgm } from "./sound.js?v=2612261139";
+} from "./common.js?v=2612261152";
+import { ROOM_CODE } from "./firebase-config.js?v=2612261152";
+import { APP_VERSION, reloadIfOutdated } from "./common.js?v=2612261152";
+import { sfx, isMuted, setMuted, bgm } from "./sound.js?v=2612261152";
 
 const $ = (q) => document.querySelector(q);
 const app = $("#app"), controls = $("#controls"), cdEl = $("#cd");
@@ -1404,7 +1404,7 @@ function teamResultView(R) {
     return `<div class="pod p${Math.min(t.rank, 3)}">
       <div class="pod-people">${members.map((m) => personHtml(m.pid, m.name, m.team, t.rank === 1 ? "cheer" : "idle")).join("")}</div>
       <div class="pod-name" style="--c:${TEAMS[t.key].color}">${esc(t.name)}</div>
-      <div class="pod-score">평균 ${t.avg}점</div>
+      <div class="pod-score">평균 ${t.avg}${R.unit || "점"}</div>
       <div class="pod-blk" style="--c:${TEAMS[t.key].color}"><span>${t.rank}위</span></div></div>`;
   };
   app.innerHTML = `<div class="result team-result">

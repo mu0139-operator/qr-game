@@ -1,10 +1,10 @@
 // 성실납세지원국 모바일 체육대회 — 공통 모듈
 // 데이터는 Firebase Realtime Database의 rooms/<방코드> 아래에 저장됩니다.
 // 주소 끝에 ?mock 을 붙이면 Firebase 없이 이 브라우저 안에서만 동작하는 테스트 모드가 됩니다.
-import { firebaseConfig, ROOM_CODE } from "./firebase-config.js?v=2612261139";
+import { firebaseConfig, ROOM_CODE } from "./firebase-config.js?v=2612261152";
 // 배포할 때마다 tools/bump.py가 올려 주는 버전. 진행 화면이 새 버전이면 휴대폰이 알아서 새로 고침해요
 if (typeof window !== "undefined") window.__commonUrl = import.meta.url;   // 테스트에서 같은 모듈을 쓰려고
-export const APP_VERSION = 2612261139;
+export const APP_VERSION = 2612261152;
 // 옛 버전 화면이면 새 주소(?_=버전)로 다시 불러오기 (캐시 우회, 무한 반복 방지)
 export function reloadIfOutdated(latest) {
   if (!latest || !(latest > APP_VERSION) || typeof location === "undefined") return;
@@ -80,6 +80,20 @@ const VARIANTS = {
     teams: { boa: { name: "BOA", short: "BOA", color: "#8E5BD0" } },
     roles: {},
     gender: true   // 입장할 때 남/여 선택 → 여성은 긴 머리 캐릭터
+  },
+  // 워크샵 버전: 성실납세지원국 과별 대항 (청장님·국장님 역할 그대로) · 액션 게임까지 8종
+  workshop: {
+    sub: "성실납세지원국", main: "워크샵 게임", room: "WORKSHOP27", bg: "assets/bg-sports.png",   // 워크샵 배경 그림이 들어오면 bg-workshop.jpg로
+    order: ["race", "rps-boss", "nunchi", "mole", "sled", "balloon", "tug", "rpss"],
+    teams: {
+      bugas:  { name: "부가가치세과", short: "부가", color: "#1FA38A" },
+      somok:  { name: "소득재산세과", short: "소득재산", color: "#3D7DD8" },
+      beopin: { name: "법인세과",     short: "법인", color: "#E2574C" }
+    },
+    roles: {
+      boss: { name: "청장님", short: "청", color: "#8E5BD0", pts: 5 },
+      guk:  { name: "국장님", short: "국", color: "#D08A1E", pts: 3 }
+    }
   },
   beopin: {
     sub: "법인세과", room: "BEOPIN26",
@@ -191,7 +205,7 @@ export function balloonResults(players, total) {
   const ranking = Object.entries(players || {}).filter(([pid]) => total?.[pid] != null)
     .map(([pid, p]) => ({ pid, name: p.name, team: p.team, pts: total[pid] })).sort((a, b) => b.pts - a.pts);
   ranking.forEach((r, i) => (r.rank = i > 0 && r.pts === ranking[i - 1].pts ? ranking[i - 1].rank : i + 1));
-  return { kind: "team", game: "balloon", mode: null, title: GAMES.balloon.name, ranking, teams: [] };
+  return { kind: "team", game: "balloon", mode: null, title: GAMES.balloon.name, ranking, teams: teamAverages(ranking) };
 }
 
 // ---------- 줄다리기 ----------
@@ -203,6 +217,16 @@ export function tugPos(sides, taps) {
   Object.entries(sides || {}).forEach(([pid, sd]) => { if (sum[sd] == null) return; n[sd]++; sum[sd] += taps?.[pid] || 0; });
   const avg = { blue: n.blue ? sum.blue / n.blue : 0, red: n.red ? sum.red / n.red : 0 };
   return { avg, n, pos: Math.max(-1, Math.min(1, (avg.red - avg.blue) / TUG.win)) };   // -1 청팀 끝, +1 홍팀 끝
+}
+
+// 개인 점수 게임(두더지·풍선·눈썰매)을 과별 대항으로 할 때: 과마다 참가자 평균 (청장님·국장님은 빠짐)
+export function teamAverages(ranking) {
+  const teams = TEAM_KEYS.map((key) => {
+    const ms = ranking.filter((r) => r.team === key);
+    return { key, name: TEAMS[key].name, count: ms.length, avg: ms.length ? Math.round((ms.reduce((a, r) => a + r.pts, 0) / ms.length) * 10) / 10 : 0 };
+  }).filter((t) => t.count).sort((a, b) => b.avg - a.avg);
+  teams.forEach((t, i) => (t.rank = i > 0 && t.avg === teams[i - 1].avg ? teams[i - 1].rank : i + 1));
+  return teams;
 }
 
 // ---------- 두더지 잡기 ----------
@@ -232,7 +256,7 @@ export function moleResults(players, scores) {
   const ranking = Object.entries(players || {}).map(([pid, p]) => ({ pid, name: p.name, team: p.team, pts: scores?.[pid] ?? 0, played: scores?.[pid] != null }))
     .filter((r) => r.played).sort((a, b) => b.pts - a.pts);
   ranking.forEach((r, i) => (r.rank = i > 0 && r.pts === ranking[i - 1].pts ? ranking[i - 1].rank : i + 1));
-  return { kind: "team", game: "mole", mode: null, title: GAMES.mole.name, ranking, teams: [] };
+  return { kind: "team", game: "mole", mode: null, title: GAMES.mole.name, ranking, teams: teamAverages(ranking) };
 }
 
 // ---------- 눈썰매 레이스 ----------
@@ -256,7 +280,7 @@ export function sledResults(players, dist) {
   const ranking = Object.entries(players || {}).map(([pid, p]) => ({ pid, name: p.name, team: p.team, pts: Math.round(dist?.[pid] ?? 0), played: dist?.[pid] != null }))
     .filter((r) => r.played).sort((a, b) => b.pts - a.pts);
   ranking.forEach((r, i) => (r.rank = i > 0 && r.pts === ranking[i - 1].pts ? ranking[i - 1].rank : i + 1));
-  return { kind: "team", game: "sled", mode: null, unit: "m", title: GAMES.sled.name, ranking, teams: [] };
+  return { kind: "team", game: "sled", mode: null, unit: "m", title: GAMES.sled.name, ranking, teams: teamAverages(ranking) };
 }
 export const CHOICE_GAMES = ["rps", "oddeven", "cup", "nunchi"];
 export const gameTitle = (game, mode) => (game === "rps" ? `${ROLES[mode]?.name || ""}을 이겨라` : GAMES[game]?.name || "");
